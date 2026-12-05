@@ -1,0 +1,178 @@
+#!/usr/bin/bash
+# f2fsformat — pick a non-system volume (removable media ranked first) and
+# format it F2FS with block size = kernel page size (16 KiB on Asahi).
+# Uses upstream f2fs-tools in /opt/f2fs-tools (Fedora's 1.16 cannot do -b).
+# Optional LUKS2: argon2id 4 GiB, 8 passes, parallel 4, sha512 — verified after writing.
+# Run as your normal user; it calls sudo only for the destructive steps.
+set -uo pipefail
+
+MKFS=/opt/f2fs-tools/sbin/mkfs.f2fs
+die() { printf '\e[31merror:\e[0m %s\n' "$*" >&2; exit 1; }
+
+[[ $EUID -ne 0 ]] || die "run as your user, not root (it uses sudo itself, and mounts via udisks as you)"
+[[ -t 0 ]] || die "needs an interactive terminal"
+[[ -x $MKFS ]] || die "$MKFS missing (upstream f2fs-tools not installed)"
+command -v jq >/dev/null || die "jq not installed"
+
+PAGESIZE=$(getconf PAGESIZE)
+
+# LUKS2 parameters — pinned. Never lowered (harden only).
+LUKS_ARGS=(--type luks2 --cipher aes-xts-plain64 --key-size 512 --hash sha512
+           --pbkdf argon2id --pbkdf-memory 4194304 --pbkdf-force-iterations 8 --pbkdf-parallel 4
+           --sector-size 4096)
+
+# ---- system disks: every disk behind a system mount or swap, plus every
+# ---- disk on the same controller (e.g. all Apple NVMe namespaces) ----------
+declare -A SYS_CTRL=()
+while read -r d; do
+    SYS_CTRL[$(readlink -f "/sys/block/$d/device")]=1
+done < <(
+    { for m in / /boot /boot/efi /home /usr /var; do findmnt -rnvo SOURCE -M "$m"; done
+      awk 'NR>1 {print $1}' /proc/swaps; } |
+    while read -r src; do
+        [[ -b $src ]] && lsblk -nrso NAME,TYPE "$src" | awk '$2=="disk" {print $1}'
+    done | sort -u
+)
+[[ ${#SYS_CTRL[@]} -gt 0 ]] || die "could not identify the system disk — refusing to continue"
+
+# ---- candidates -------------------------------------------------------------
+JQ='.blockdevices[0] as $d
+  | (if ([($d.children // [])[] | select(.type=="part")] | length) > 0
+     then $d.children[] | select(.type=="part") else $d end) as $v
+  | [ $v.path, ($v.size|tostring), ($d.rm|tostring), ($d.hotplug|tostring),
+      ($d.tran // "-"), ($d.model // "-" | gsub("\t";" ")), ($v.fstype // "-"),
+      ($v.label // "-" | gsub("\t";" ")),
+      ([($v.mountpoints // [])[] | select(. != null)] | join(",") | if . == "" then "-" else . end),
+      (($v.children // []) | length | tostring) ] | @tsv'
+
+C_DEV=() C_SIZE=() C_SCORE=() C_TRAN=() C_MODEL=() C_FS=() C_LABEL=() C_MNT=()
+SKIPPED=()
+for n in $(lsblk -dnro NAME,TYPE | awk '$2=="disk" {print $1}'); do
+    ctrl=$(readlink -f "/sys/block/$n/device")
+    [[ -n $ctrl && $ctrl != /sys/devices/virtual/* ]] || continue   # zram, dm, loop
+    [[ -z ${SYS_CTRL[$ctrl]:-} ]] || continue                       # system disk
+    while IFS=$'\t' read -r path size rm hot tran model fs label mnt kids; do
+        if (( kids > 0 )); then SKIPPED+=("$path (in use: open LUKS/LVM/RAID on it)"); continue; fi
+        if (( size < 256*1024*1024 )); then SKIPPED+=("$path (smaller than 256 MiB)"); continue; fi
+        if grep -qx "$path" <(awk 'NR>1 {print $1}' /proc/swaps); then SKIPPED+=("$path (active swap)"); continue; fi
+        s=0
+        [[ $rm == true ]]  && (( s += 40 ))
+        [[ $hot == true ]] && (( s += 30 ))
+        [[ $tran =~ ^(usb|mmc|sd|ieee1394)$ ]] && (( s += 20 ))
+        [[ $mnt == - ]]    && (( s += 5 ))
+        [[ $fs == - || $fs == f2fs ]] && (( s += 5 ))
+        C_DEV+=("$path") C_SIZE+=("$size") C_SCORE+=("$s") C_TRAN+=("$tran")
+        C_MODEL+=("$model") C_FS+=("$fs") C_LABEL+=("$label") C_MNT+=("$mnt")
+    done < <(lsblk -J -b -o NAME,PATH,TYPE,SIZE,RM,HOTPLUG,TRAN,MODEL,FSTYPE,LABEL,MOUNTPOINTS "/dev/$n" | jq -r "$JQ")
+done
+
+(( ${#C_DEV[@]} > 0 )) || { printf '%s\n' "${SKIPPED[@]/#/skipped: }"; die "no formattable non-system volumes found"; }
+
+mapfile -t ORDER < <(for i in "${!C_DEV[@]}"; do printf '%s\t%s\n' "${C_SCORE[$i]}" "$i"; done | sort -t$'\t' -k1,1nr -k2,2n | cut -f2)
+
+# ---- menu -------------------------------------------------------------------
+printf '\n\e[1m%-3s %-14s %8s %5s  %-5s %-22s %-7s %-14s %s\e[0m\n' '#' DEVICE SIZE SCORE TRAN MODEL FSTYPE LABEL MOUNTED
+k=0
+for i in "${ORDER[@]}"; do
+    (( k++ ))
+    mark=' '; (( k == 1 )) && mark='*'
+    printf '%s%-2s %-14s %8s %5s  %-5s %-22.22s %-7s %-14.14s %s\n' "$mark" "$k" "${C_DEV[$i]}" \
+        "$(numfmt --to=iec-i --suffix=B "${C_SIZE[$i]}")" "${C_SCORE[$i]}" "${C_TRAN[$i]}" \
+        "${C_MODEL[$i]}" "${C_FS[$i]}" "${C_LABEL[$i]}" "${C_MNT[$i]}"
+done
+for s in "${SKIPPED[@]}"; do printf '    \e[2mnot offered: %s\e[0m\n' "$s"; done
+printf '\e[2m    system disks are never listed. score: removable+40 hotplug+30 usb/sd+20 unmounted+5 empty/f2fs+5\e[0m\n\n'
+
+read -rp "Format which? [1] " pick
+pick=${pick:-1}
+[[ $pick =~ ^[0-9]+$ ]] && (( pick >= 1 && pick <= ${#ORDER[@]} )) || die "invalid choice"
+i=${ORDER[$((pick-1))]}
+DEV=${C_DEV[$i]}
+
+deflabel=${C_LABEL[$i]}; [[ $deflabel == - ]] && deflabel=Scratch
+read -rp "Label [$deflabel] " LABEL
+LABEL=${LABEL:-$deflabel}
+
+read -rp "Encrypt with LUKS2? [y/N] " enc
+ENCRYPT=0; [[ $enc =~ ^[Yy] ]] && ENCRYPT=1
+
+# ---- confirm ----------------------------------------------------------------
+echo
+printf '\e[1;31mThis ERASES everything on %s\e[0m  (%s, %s, now: %s "%s")\n' "$DEV" \
+    "$(numfmt --to=iec-i --suffix=B "${C_SIZE[$i]}")" "${C_MODEL[$i]}" "${C_FS[$i]}" "${C_LABEL[$i]}"
+[[ ${C_MNT[$i]} != - ]] && echo "It is mounted at ${C_MNT[$i]} and will be unmounted."
+(( C_SCORE[i] < 70 )) && printf '\e[1;33mWARNING: this does NOT look like removable media.\e[0m\n'
+printf 'New: F2FS, block size %s, label "%s", root dir owned by %s.\n' "$PAGESIZE" "$LABEL" "$USER"
+(( PAGESIZE == 16384 )) && echo "Note: 16 KiB blocks mount only on 16K-page kernels (Asahi), not x86."
+if (( ENCRYPT )); then
+    echo "Encryption: LUKS2, AES-XTS 512-bit, sha512, argon2id pinned at 4 GiB x 8 passes x 4 lanes —"
+    echo "            every passphrase guess costs an attacker 4 GiB of RAM and seconds of work."
+    echo "            Unlocking takes several seconds and needs 4 GiB of free RAM."
+fi
+# Caps Lock gate (as in AsahiLocker): the last thing typed before the
+# passphrase is the device name, always lower case. It cannot be typed
+# correctly with Caps Lock on, so accepting it proves Caps Lock is off —
+# no keyboard-LED reading (unreliable over Bluetooth). Left on, Caps Lock
+# inverts the passphrase both times, the repeat check passes, and the
+# mistake only shows at the first unlock.
+name=$(basename "$DEV"); tries=0
+while :; do
+    read -rp "Type the device name ($name) in lower case to proceed: " ans || die "aborted — nothing changed"
+    [[ $ans == "$name" ]] && break
+    if [[ $ans == "${name^^}" ]] && (( ++tries < 5 )); then
+        printf '\e[1;33mThat arrived as "%s" — Caps Lock is ON.\e[0m Turn it off and type it again.\n' "$ans"
+        continue
+    fi
+    die "not confirmed — nothing changed"
+done
+
+if (( ENCRYPT )); then
+    while :; do
+        read -rsp "New passphrase: " PW || die "aborted — nothing changed"; echo
+        [[ -n $PW ]] || { echo "empty — try again"; continue; }
+        read -rsp "Repeat passphrase: " PW2 || die "aborted — nothing changed"; echo
+        [[ $PW == "$PW2" ]] && break
+        echo "do not match — try again"
+    done
+    unset PW2
+fi
+
+# ---- do it ------------------------------------------------------------------
+sudo -v || die "sudo failed"
+if findmnt -rn -S "$DEV" >/dev/null; then
+    udisksctl unmount -b "$DEV" >/dev/null 2>&1 || true
+    findmnt -rn -S "$DEV" >/dev/null && { sudo umount -A "$DEV" || die "could not unmount $DEV (busy?)"; }
+fi
+sudo wipefs -aq "$DEV" || die "wipefs failed"
+
+FSDEV=$DEV
+if (( ENCRYPT )); then
+    echo "Writing LUKS2 header (argon2id runs now, a few seconds) ..."
+    printf '%s' "$PW" | sudo cryptsetup luksFormat -q "${LUKS_ARGS[@]}" --label "$LABEL" \
+        --key-file - "$DEV" || die "luksFormat failed"
+    # Harden only: refuse anything weaker than the pinned parameters.
+    if ! sudo cryptsetup luksDump --dump-json-metadata "$DEV" | jq -e '
+            (.keyslots | length) == 1
+            and all(.keyslots[]; .kdf.type == "argon2id" and .kdf.memory == 4194304
+                                 and .kdf.time == 8 and .kdf.cpus == 4
+                                 and .af.hash == "sha512")
+            and all(.digests[]; .hash == "sha512")' >/dev/null; then
+        sudo cryptsetup erase -q "$DEV"; sudo wipefs -aq "$DEV"
+        die "LUKS header did not match the pinned KDF — header erased, nothing left behind"
+    fi
+    MAP=luks-$(sudo cryptsetup luksUUID "$DEV")
+    echo "Unlocking ..."
+    printf '%s' "$PW" | sudo cryptsetup open --key-file - "$DEV" "$MAP" || die "unlock failed"
+    unset PW
+    FSDEV=/dev/mapper/$MAP
+    printf '\e[32mLUKS2 verified: argon2id 4 GiB / 8 passes / 4 lanes, sha512.\e[0m\n'
+fi
+
+sudo "$MKFS" -f -q -b "$PAGESIZE" -l "$LABEL" -R "$(id -u):$(id -g)" "$FSDEV" || die "mkfs.f2fs failed"
+sudo udevadm settle
+printf '\e[32mFormatted %s as F2FS (%s-byte blocks).\e[0m\n' "$FSDEV" "$PAGESIZE"
+for _ in 1 2 3 4 5 6; do findmnt -rn -S "$FSDEV" >/dev/null && break; sleep 0.5; done  # desktop automount
+findmnt -rn -S "$FSDEV" >/dev/null || udisksctl mount -b "$FSDEV" >/dev/null 2>&1
+mp=$(findmnt -rno TARGET -S "$FSDEV" | head -1)
+if [[ -n $mp ]]; then echo "Mounted at $mp"; else echo "(mount it with: udisksctl mount -b $FSDEV)"; fi
+(( ENCRYPT )) && echo "Before unplugging: eject in Nemo, or: udisksctl unmount -b $FSDEV && udisksctl lock -b $DEV"
