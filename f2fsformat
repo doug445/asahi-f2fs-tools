@@ -11,8 +11,17 @@ die() { printf '\e[31merror:\e[0m %s\n' "$*" >&2; exit 1; }
 
 [[ $EUID -ne 0 ]] || die "run as your user, not root (it uses sudo itself, and mounts via udisks as you)"
 [[ -t 0 ]] || die "needs an interactive terminal"
-[[ -x $MKFS ]] || die "$MKFS missing (upstream f2fs-tools not installed)"
-command -v jq >/dev/null || die "jq not installed"
+# Missing anything? f2fs-setup (next to this script) installs it.
+deps_ok() {
+    local c
+    for c in jq cryptsetup udisksctl lsblk findmnt wipefs; do command -v "$c" >/dev/null || return 1; done
+    [[ -x $MKFS ]] && ! ldd "$MKFS" | grep -q 'not found'
+}
+if ! deps_ok; then
+    echo "Missing dependencies — running f2fs-setup ..."
+    "$(dirname "$(readlink -f "$0")")/f2fs-setup" || die "f2fs-setup failed"
+    deps_ok || die "dependencies still missing after f2fs-setup"
+fi
 
 PAGESIZE=$(getconf PAGESIZE)
 

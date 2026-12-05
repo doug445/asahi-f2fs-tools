@@ -16,8 +16,9 @@ Upstream f2fs-tools 1.17.0 adds `mkfs.f2fs -b`. These two scripts drive it.
 |---|---|
 | `f2fsformat` | Lists non-system volumes, removable media ranked first (best one is the default), formats F2FS with block size = page size. Optional LUKS2. |
 | `f2fsfsck [-n] [dev...]` | Finds F2FS volumes, unmounts, full fsck, remounts where they were. `-n` = dry run. |
+| `f2fs-setup` | Installs whatever is missing. The other two run it automatically. |
 
-Run both as your normal user; they call `sudo` themselves.
+Run them as your normal user; they call `sudo` themselves.
 
 ## f2fsformat safety
 
@@ -49,32 +50,29 @@ unmounts and locks it.
 ## Setup (each Asahi machine)
 
 16 KiB-block F2FS volumes mount on any Asahi kernel, but **only the upstream
-fsck can read them**. Fedora's `fsck.f2fs` fails with "Magic Mismatch". Install
-this on every machine that might need to repair a drive.
-
-Build f2fs-tools 1.17.0 into `/opt/f2fs-tools` (kept off `PATH`, separate from
-Fedora's package):
+fsck can read them**. Fedora's `fsck.f2fs` fails with "Magic Mismatch". Set
+this up on every machine that might need to repair a drive:
 
 ```bash
-sudo dnf install -y git autoconf automake libtool gcc make pkgconf-pkg-config \
-    libuuid-devel libblkid-devel libselinux-devel lz4-devel lzo-devel jq
-git clone https://git.kernel.org/pub/scm/linux/kernel/git/jaegeuk/f2fs-tools.git ~/src/f2fs-tools
-cd ~/src/f2fs-tools && git checkout 1.17.0
-./autogen.sh && ./configure --prefix=/opt/f2fs-tools --disable-shared --enable-static
-make -j"$(nproc)" && sudo make install
-/opt/f2fs-tools/sbin/fsck.f2fs -V        # 1.17.0
+git clone https://github.com/doug445/asahi-f2fs-tools.git ~/src/f2fs-scripts
+~/src/f2fs-scripts/f2fs-setup
 ```
 
-Install the scripts:
+`f2fs-setup` installs only what is missing:
 
-```bash
-sudo /usr/bin/install -m 0755 f2fsformat f2fsfsck /usr/local/bin/
-```
+- runtime packages via dnf: `jq cryptsetup udisks2 util-linux lzo lz4-libs
+  libuuid libselinux pcre2`
+- upstream f2fs-tools 1.17.0, cloned from kernel.org and built into
+  `/opt/f2fs-tools` (off `PATH`, separate from Fedora's package). The build
+  packages are installed only when a build is needed. The `1.17.0` tag must
+  resolve to the pinned commit `83fd39a1…` or nothing is built. Build log:
+  `~/.cache/f2fs-setup-build.log`
+- `f2fsformat`, `f2fsfsck` and `f2fs-setup` into `/usr/local/bin`, when run
+  from a clone and they differ
 
-Or copy a working setup from another Asahi box instead of building: copy
-`/opt/f2fs-tools` and the two scripts. libf2fs is built in, but the binaries
-still need `lzo`, `lz4-libs`, `libuuid`, `libselinux` and `pcre2`, and
-`f2fsformat` needs `jq`.
+You don't have to remember it: `f2fsformat` and `f2fsfsck` run `f2fs-setup`
+themselves whenever something is missing, so copying just the three scripts
+to `/usr/local/bin` on a new machine is enough.
 
 ## Limits
 

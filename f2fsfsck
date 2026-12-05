@@ -12,7 +12,17 @@ SYSTEM_MOUNTS=" / /boot /boot/efi /home /usr /var "
 die() { printf '\e[31merror:\e[0m %s\n' "$*" >&2; exit 8; }
 
 [[ $EUID -ne 0 ]] || die "run as your user, not root (it uses sudo itself, and remounts via udisks as you)"
-[[ -x $FSCK ]] || die "$FSCK missing (upstream f2fs-tools not installed)"
+# Missing anything? f2fs-setup (next to this script) installs it.
+deps_ok() {
+    local c
+    for c in udisksctl lsblk findmnt; do command -v "$c" >/dev/null || return 1; done
+    [[ -x $FSCK ]] && ! ldd "$FSCK" | grep -q 'not found'
+}
+if ! deps_ok; then
+    echo "Missing dependencies — running f2fs-setup ..."
+    "$(dirname "$(readlink -f "$0")")/f2fs-setup" || die "f2fs-setup failed"
+    deps_ok || die "dependencies still missing after f2fs-setup"
+fi
 
 MODE=(-f); MODENAME="check + repair"
 if [[ ${1:-} == -n ]]; then MODE=(-f --dry-run); MODENAME="dry run"; shift; fi
