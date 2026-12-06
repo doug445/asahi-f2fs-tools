@@ -55,8 +55,13 @@ this up on every machine that might need to repair a drive:
 
 ```bash
 git clone https://github.com/doug445/asahi-f2fs-tools.git ~/src/f2fs-scripts
-~/src/f2fs-scripts/f2fs-setup
+~/src/f2fs-scripts/install.sh
 ```
+
+`install.sh` runs `f2fs-setup`, then verifies the result: the three scripts
+in `/usr/local/bin` match the clone, and `/opt/f2fs-tools` holds a working
+`mkfs.f2fs`/`fsck.f2fs` 1.17.0. `./install.sh --uninstall` removes the
+scripts and `/opt/f2fs-tools` (dnf packages are left alone).
 
 `f2fs-setup` installs only what is missing:
 
