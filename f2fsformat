@@ -45,6 +45,7 @@ done < <(
 [[ ${#SYS_CTRL[@]} -gt 0 ]] || die "could not identify the system disk — refusing to continue"
 
 # ---- candidates -------------------------------------------------------------
+# shellcheck disable=SC2016  # $d/$v are jq variables, not shell
 JQ='.blockdevices[0] as $d
   | (if ([($d.children // [])[] | select(.type=="part")] | length) > 0
      then $d.children[] | select(.type=="part") else $d end) as $v
@@ -94,7 +95,9 @@ printf '\e[2m    system disks are never listed. score: removable+40 hotplug+30 u
 
 read -rp "Format which? [1] " pick
 pick=${pick:-1}
-[[ $pick =~ ^[0-9]+$ ]] && (( pick >= 1 && pick <= ${#ORDER[@]} )) || die "invalid choice"
+if ! [[ $pick =~ ^[0-9]+$ ]] || ! (( pick >= 1 && pick <= ${#ORDER[@]} )); then
+    die "invalid choice"
+fi
 i=${ORDER[$((pick-1))]}
 DEV=${C_DEV[$i]}
 

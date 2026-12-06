@@ -58,11 +58,13 @@ if (( build )) && ! tools_ok; then     # runtime libs may have been all it neede
     if [[ -d $SRC/.git ]]; then
         git -C "$SRC" fetch -q --tags origin || die "git fetch failed"
     else
-        mkdir -p "$(dirname "$SRC")" && git clone -q "$URL" "$SRC" || die "git clone failed"
+        mkdir -p "$(dirname "$SRC")" || die "could not create $(dirname "$SRC")"
+        git clone -q "$URL" "$SRC" || die "git clone failed"
     fi
     got=$(git -C "$SRC" rev-parse -q --verify "$VER^{commit}") || die "tag $VER not found in $URL"
     [[ $got == "$COMMIT" ]] || die "tag $VER is $got, expected pinned $COMMIT — refusing to build"
-    git -C "$SRC" checkout -q --detach "$COMMIT" && git -C "$SRC" clean -xfdq || die "checkout failed"
+    git -C "$SRC" checkout -q --detach "$COMMIT" || die "checkout failed"
+    git -C "$SRC" clean -xfdq || die "git clean failed"
     mkdir -p "$(dirname "$LOG")"
     ( cd "$SRC" && ./autogen.sh && ./configure --prefix="$PREFIX" --disable-shared --enable-static \
         && make -j"$(nproc)" ) > "$LOG" 2>&1 || die "build failed — see $LOG"
@@ -83,4 +85,4 @@ if [[ $here != /usr/local/bin && -f $here/f2fsformat && -f $here/f2fsfsck ]]; th
     done
 fi
 
-(( did )) && say "done." || say "all dependencies present."
+if (( did )); then say "done."; else say "all dependencies present."; fi
