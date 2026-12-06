@@ -23,56 +23,57 @@ die()  { printf '\e[31minstall:\e[0m %s\n' "$*" >&2; exit 1; }
 say()  { printf '\e[1minstall:\e[0m %s\n' "$*"; }
 warn() { printf '\e[33minstall:\e[0m %s\n' "$*" >&2; }
 
-[[ $EUID -ne 0 ]] || die "run as your user, not root (it uses sudo itself)"
-here=$(dirname "$(readlink -f "$0")")
+[[ ${EUID} -ne 0 ]] || die "run as your user, not root (it uses sudo itself)"
+self=$(readlink -f "$0") || die "cannot resolve own path"
+here=${self%/*}
 for f in "${SCRIPTS[@]}"; do
-    [[ -f $here/$f ]] || die "$f not found next to install.sh — run from a full clone"
+    [[ -f ${here}/${f} ]] || die "${f} not found next to install.sh — run from a full clone"
 done
 
 # ---- uninstall ------------------------------------------------------------
 if [[ ${1:-} == --uninstall ]]; then
     for f in "${SCRIPTS[@]}"; do
-        if [[ -e $BIN/$f ]]; then sudo /usr/bin/rm -f "$BIN/$f"; say "removed $BIN/$f"; fi
+        if [[ -e ${BIN}/${f} ]]; then sudo /usr/bin/rm -f "${BIN}/${f}"; say "removed ${BIN}/${f}"; fi
     done
-    if [[ -d $PREFIX ]]; then sudo /usr/bin/rm -rf --one-file-system "$PREFIX"; say "removed $PREFIX"; fi
+    if [[ -d ${PREFIX} ]]; then sudo /usr/bin/rm -rf --one-file-system "${PREFIX}"; say "removed ${PREFIX}"; fi
     say "uninstalled. dnf packages were left in place (other software may use them)."
     exit 0
 elif [[ -n ${1:-} ]]; then
-    sed -n '3,5s/^# \{0,3\}//p' "$0" >&2; exit 2
+    echo "usage: $0 [--uninstall]" >&2; exit 2
 fi
 
 # ---- sanity ---------------------------------------------------------------
 command -v dnf >/dev/null || die "dnf not found — this targets Fedora Asahi Remix"
 [[ $(uname -m) == aarch64 ]] || warn "not aarch64 — 16 KiB-block F2FS only mounts on 16 KiB-page kernels"
 pg=$(getconf PAGESIZE)
-(( pg == 16384 )) || warn "kernel page size is $pg, not 16384 — volumes made here won't mount here"
+(( pg == 16384 )) || warn "kernel page size is ${pg}, not 16384 — volumes made here won't mount here"
 
 # ---- install --------------------------------------------------------------
-say "running f2fs-setup (packages, f2fs-tools $VER, scripts) ..."
-"$here/f2fs-setup" || die "f2fs-setup failed"
+say "running f2fs-setup (packages, f2fs-tools ${VER}, scripts) ..."
+"${here}/f2fs-setup" || die "f2fs-setup failed"
 
 # ---- verify ---------------------------------------------------------------
 ok=1
 for f in "${SCRIPTS[@]}"; do
-    if cmp -s "$here/$f" "$BIN/$f" && [[ -x $BIN/$f ]]; then
-        say "ok  $BIN/$f"
+    if cmp -s "${here}/${f}" "${BIN}/${f}" && [[ -x ${BIN}/${f} ]]; then
+        say "ok  ${BIN}/${f}"
     else
-        warn "BAD $BIN/$f (missing or differs from repo)"; ok=0
+        warn "BAD ${BIN}/${f} (missing or differs from repo)"; ok=0
     fi
 done
 for b in mkfs.f2fs fsck.f2fs; do
-    if [[ -x $PREFIX/sbin/$b ]] && ! ldd "$PREFIX/sbin/$b" 2>/dev/null | grep -q 'not found'; then
-        say "ok  $PREFIX/sbin/$b"
+    if [[ -x ${PREFIX}/sbin/${b} ]] && ! ldd "${PREFIX}/sbin/${b}" 2>/dev/null | grep -q 'not found'; then
+        say "ok  ${PREFIX}/sbin/${b}"
     else
-        warn "BAD $PREFIX/sbin/$b"; ok=0
+        warn "BAD ${PREFIX}/sbin/${b}"; ok=0
     fi
 done
-if "$PREFIX/sbin/mkfs.f2fs" -V 2>/dev/null | grep -qF "mkfs.f2fs $VER "; then
-    say "ok  mkfs.f2fs is $VER"
+if "${PREFIX}/sbin/mkfs.f2fs" -V 2>/dev/null | grep -qF "mkfs.f2fs ${VER} "; then
+    say "ok  mkfs.f2fs is ${VER}"
 else
-    warn "BAD mkfs.f2fs is not $VER"; ok=0
+    warn "BAD mkfs.f2fs is not ${VER}"; ok=0
 fi
-case ":$PATH:" in *":$BIN:"*) ;; *) warn "$BIN is not on your PATH";; esac
+case ":${PATH}:" in *":${BIN}:"*) ;; *) warn "${BIN} is not on your PATH";; esac
 
 (( ok )) || die "install incomplete — see warnings above"
 say "done. Commands: f2fsformat, f2fsfsck [-n] [dev...], f2fs-setup"

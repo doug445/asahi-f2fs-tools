@@ -11,29 +11,32 @@ FSCK=/opt/f2fs-tools/sbin/fsck.f2fs
 SYSTEM_MOUNTS=" / /boot /boot/efi /home /usr /var "
 die() { printf '\e[31merror:\e[0m %s\n' "$*" >&2; exit 8; }
 
-[[ $EUID -ne 0 ]] || die "run as your user, not root (it uses sudo itself, and remounts via udisks as you)"
+[[ ${EUID} -ne 0 ]] || die "run as your user, not root (it uses sudo itself, and remounts via udisks as you)"
 # Missing anything? f2fs-setup (next to this script) installs it.
 deps_ok() {
     local c
-    for c in udisksctl lsblk findmnt; do command -v "$c" >/dev/null || return 1; done
-    [[ -x $FSCK ]] && ! ldd "$FSCK" | grep -q 'not found'
+    for c in udisksctl lsblk findmnt; do command -v "${c}" >/dev/null || return 1; done
+    [[ -x ${FSCK} ]] && ! ldd "${FSCK}" | grep -q 'not found'
 }
 if ! deps_ok; then
     echo "Missing dependencies — running f2fs-setup ..."
-    "$(dirname "$(readlink -f "$0")")/f2fs-setup" || die "f2fs-setup failed"
+    self=$(readlink -f "$0") || die "cannot resolve own path"
+    "${self%/*}/f2fs-setup" || die "f2fs-setup failed"
     deps_ok || die "dependencies still missing after f2fs-setup"
 fi
 
 MODE=(-f); MODENAME="check + repair"
 if [[ ${1:-} == -n ]]; then MODE=(-f --dry-run); MODENAME="dry run"; shift; fi
 
-mapfile -t ALL < <(lsblk -rpno PATH,FSTYPE | awk '$2=="f2fs" {print $1}')
+blk=$(lsblk -rpno PATH,FSTYPE) || die "lsblk failed"
+ALL=()
+while read -r p fstype; do [[ ${fstype} == f2fs ]] && ALL+=("${p}"); done <<< "${blk}"
 if (( $# )); then
     VOLS=()
     for d in "$@"; do
-        d=$(readlink -f "$d")
-        printf '%s\n' "${ALL[@]}" | grep -qx "$d" || die "$d is not an F2FS volume"
-        VOLS+=("$d")
+        d=$(readlink -f "${d}")
+        printf '%s\n' "${ALL[@]}" | grep -qx "${d}" || die "${d} is not an F2FS volume"
+        VOLS+=("${d}")
     done
 else
     VOLS=("${ALL[@]}")
@@ -42,50 +45,58 @@ fi
 
 worst=0; SUMMARY=()
 for dev in "${VOLS[@]}"; do
-    printf '\n\e[1m== %s  (%s)  [%s]\e[0m\n' "$dev" "$(lsblk -no LABEL "$dev")" "$MODENAME"
-    mapfile -t MNTS < <(findmnt -rno TARGET -S "$dev")
+    label=$(lsblk -no LABEL "${dev}") || label="?"
+    printf '\n\e[1m== %s  (%s)  [%s]\e[0m\n' "${dev}" "${label}" "${MODENAME}"
+    MNTS=()
+    if mnts=$(findmnt -rno TARGET -S "${dev}"); then mapfile -t MNTS <<< "${mnts}"; fi   # exit 1 = not mounted
     sys=""
-    for t in "${MNTS[@]}"; do [[ $SYSTEM_MOUNTS == *" $t "* ]] && sys=$t; done
-    if [[ -n $sys ]]; then
-        echo "skipped: mounted on system path $sys"; SUMMARY+=("$dev  SKIPPED (system mount $sys)"); continue
+    for t in "${MNTS[@]}"; do [[ ${SYSTEM_MOUNTS} == *" ${t} "* ]] && sys=${t}; done
+    if [[ -n ${sys} ]]; then
+        echo "skipped: mounted on system path ${sys}"; SUMMARY+=("${dev}  SKIPPED (system mount ${sys})"); continue
     fi
 
     # how to put it back
     how=none; target=${MNTS[0]:-}
-    if [[ -n $target ]]; then
-        if [[ $target == /run/media/* ]]; then how=udisks
-        elif findmnt --fstab -rn --target "$target" >/dev/null; then how=fstab
+    if [[ -n ${target} ]]; then
+        if [[ ${target} == /run/media/* ]]; then how=udisks
+        elif findmnt --fstab -rn --target "${target}" >/dev/null; then how=fstab
         else how=manual; fi
-        echo "unmounting $target ..."
-        if [[ $how == udisks ]]; then udisksctl unmount -b "$dev" >/dev/null 2>&1 || true; fi
-        if findmnt -rn -S "$dev" >/dev/null && ! sudo umount -A "$dev"; then
-            echo "skipped: $dev is busy"; SUMMARY+=("$dev  SKIPPED (busy, still mounted)"); (( worst < 8 )) && worst=8; continue
+        echo "unmounting ${target} ..."
+        if [[ ${how} == udisks ]]; then udisksctl unmount -b "${dev}" >/dev/null 2>&1 || true; fi
+        if findmnt -rn -S "${dev}" >/dev/null && ! sudo umount -A "${dev}"; then
+            echo "skipped: ${dev} is busy"; SUMMARY+=("${dev}  SKIPPED (busy, still mounted)"); (( worst < 8 )) && worst=8; continue
         fi
     fi
 
-    sudo "$FSCK" "${MODE[@]}" "$dev"; rc=$?
-    case $rc in
+    sudo "${FSCK}" "${MODE[@]}" "${dev}"; rc=$?
+    case ${rc} in
         0) res="clean" ;;
         1) res="errors CORRECTED" ;;
         4) res="ERRORS LEFT UNCORRECTED" ;;
-        *) res="fsck failed (exit $rc)" ;;
+        *) res="fsck failed (exit ${rc})" ;;
     esac
-    (( rc > worst )) && worst=$rc
+    (( rc > worst )) && worst=${rc}
 
-    if [[ $how != none ]]; then
+    if [[ ${how} != none ]]; then
         if (( rc <= 1 )); then
-            case $how in
-                udisks) udisksctl mount -b "$dev" >/dev/null ;;
-                fstab)  sudo mount "$target" ;;
-                manual) sudo mount -t f2fs "$dev" "$target" ;;
-            esac && res+=", remounted at $(findmnt -rno TARGET -S "$dev" | head -1)" \
-                 || res+=", REMOUNT FAILED (was $target)"
+            case ${how} in
+                udisks) udisksctl mount -b "${dev}" >/dev/null; mrc=$? ;;
+                fstab)  sudo mount "${target}"; mrc=$? ;;
+                manual) sudo mount -t f2fs "${dev}" "${target}"; mrc=$? ;;
+                *)      mrc=1 ;;
+            esac
+            if (( mrc == 0 )); then
+                now=$(findmnt -rno TARGET -S "${dev}") || now=${target}
+                res+=", remounted at ${now%%$'\n'*}"
+            else
+                res+=", REMOUNT FAILED (was ${target})"
+            fi
         else
-            res+=", left UNMOUNTED (was $target)"
+            res+=", left UNMOUNTED (was ${target})"
         fi
     fi
-    SUMMARY+=("$dev  $res")
+    SUMMARY+=("${dev}  ${res}")
 done
 
 printf '\n\e[1mSummary\e[0m\n'; printf '  %s\n' "${SUMMARY[@]}"
-exit "$worst"
+exit "${worst}"

@@ -9,21 +9,24 @@ set -uo pipefail
 MKFS=/opt/f2fs-tools/sbin/mkfs.f2fs
 die() { printf '\e[31merror:\e[0m %s\n' "$*" >&2; exit 1; }
 
-[[ $EUID -ne 0 ]] || die "run as your user, not root (it uses sudo itself, and mounts via udisks as you)"
+[[ ${EUID} -ne 0 ]] || die "run as your user, not root (it uses sudo itself, and mounts via udisks as you)"
 [[ -t 0 ]] || die "needs an interactive terminal"
 # Missing anything? f2fs-setup (next to this script) installs it.
 deps_ok() {
     local c
-    for c in jq cryptsetup udisksctl lsblk findmnt wipefs; do command -v "$c" >/dev/null || return 1; done
-    [[ -x $MKFS ]] && ! ldd "$MKFS" | grep -q 'not found'
+    for c in jq cryptsetup udisksctl lsblk findmnt wipefs; do command -v "${c}" >/dev/null || return 1; done
+    [[ -x ${MKFS} ]] && ! ldd "${MKFS}" | grep -q 'not found'
 }
 if ! deps_ok; then
     echo "Missing dependencies — running f2fs-setup ..."
-    "$(dirname "$(readlink -f "$0")")/f2fs-setup" || die "f2fs-setup failed"
+    self=$(readlink -f "$0") || die "cannot resolve own path"
+    "${self%/*}/f2fs-setup" || die "f2fs-setup failed"
     deps_ok || die "dependencies still missing after f2fs-setup"
 fi
 
-PAGESIZE=$(getconf PAGESIZE)
+PAGESIZE=$(getconf PAGESIZE) || die "getconf PAGESIZE failed"
+[[ ${PAGESIZE} =~ ^[0-9]+$ ]] || die "bad page size '${PAGESIZE}'"
+GID=$(id -g) || die "id -g failed"
 
 # LUKS2 parameters — pinned. Never lowered (harden only).
 LUKS_ARGS=(--type luks2 --cipher aes-xts-plain64 --key-size 512 --hash sha512
@@ -32,17 +35,34 @@ LUKS_ARGS=(--type luks2 --cipher aes-xts-plain64 --key-size 512 --hash sha512
 
 # ---- system disks: every disk behind a system mount or swap, plus every
 # ---- disk on the same controller (e.g. all Apple NVMe namespaces) ----------
+# Fails closed: any lookup error aborts rather than leaving a disk unlisted.
 declare -A SYS_CTRL=()
-while read -r d; do
-    SYS_CTRL[$(readlink -f "/sys/block/$d/device")]=1
-done < <(
-    { for m in / /boot /boot/efi /home /usr /var; do findmnt -rnvo SOURCE -M "$m"; done
-      awk 'NR>1 {print $1}' /proc/swaps; } |
-    while read -r src; do
-        [[ -b $src ]] && lsblk -nrso NAME,TYPE "$src" | awk '$2=="disk" {print $1}'
-    done | sort -u
-)
-[[ ${#SYS_CTRL[@]} -gt 0 ]] || die "could not identify the system disk — refusing to continue"
+add_system_disks() {   # $1 = block device; marks the controller of every disk under it
+    local tree name type ctrl n=0
+    [[ -b $1 ]] || return 1
+    tree=$(lsblk -nrso NAME,TYPE "$1") || die "lsblk failed on $1 — refusing to continue"
+    while read -r name type; do
+        [[ ${type} == disk ]] || continue
+        ctrl=$(readlink -f "/sys/block/${name}/device") || ctrl=""
+        [[ -n ${ctrl} ]] || ctrl=/sys/block/${name}   # virtual disks (zram) have no device link
+        SYS_CTRL[${ctrl}]=1; (( n++ ))
+    done <<< "${tree}"
+    (( n > 0 ))
+}
+root_src=$(findmnt -rnvo SOURCE -M /) || die "cannot find the device of / — refusing to continue"
+add_system_disks "${root_src}" || die "cannot resolve the disk under / (${root_src}) — refusing to continue"
+for m in /boot /boot/efi /home /usr /var; do
+    src=$(findmnt -rnvo SOURCE -M "${m}") || continue   # not a separate mount on this system
+    add_system_disks "${src}" || die "cannot resolve the disk under ${m} (${src}) — refusing to continue"
+done
+swaps=$(awk 'NR>1 {print $1}' /proc/swaps) || die "cannot read /proc/swaps — refusing to continue"
+declare -A SWAPDEV=()
+while read -r src; do
+    [[ -n ${src} ]] || continue
+    SWAPDEV[${src}]=1
+    [[ -b ${src} ]] || continue                         # swap file: its disk is already covered via its mount
+    add_system_disks "${src}" || die "cannot resolve the disk under swap ${src} — refusing to continue"
+done <<< "${swaps}"
 
 # ---- candidates -------------------------------------------------------------
 # shellcheck disable=SC2016  # $d/$v are jq variables, not shell
@@ -55,30 +75,44 @@ JQ='.blockdevices[0] as $d
       ([($v.mountpoints // [])[] | select(. != null)] | join(",") | if . == "" then "-" else . end),
       (($v.children // []) | length | tostring) ] | @tsv'
 
-C_DEV=() C_SIZE=() C_SCORE=() C_TRAN=() C_MODEL=() C_FS=() C_LABEL=() C_MNT=()
+C_DEV=() C_SIZE=() C_HSIZE=() C_SCORE=() C_TRAN=() C_MODEL=() C_FS=() C_LABEL=() C_MNT=()
 SKIPPED=()
-for n in $(lsblk -dnro NAME,TYPE | awk '$2=="disk" {print $1}'); do
-    ctrl=$(readlink -f "/sys/block/$n/device")
-    [[ -n $ctrl && $ctrl != /sys/devices/virtual/* ]] || continue   # zram, dm, loop
-    [[ -z ${SYS_CTRL[$ctrl]:-} ]] || continue                       # system disk
+disks=$(lsblk -dnro NAME,TYPE) || die "lsblk failed"
+while read -r n type; do
+    [[ ${type} == disk ]] || continue
+    ctrl=$(readlink -f "/sys/block/${n}/device") || continue
+    [[ -n ${ctrl} && ${ctrl} != /sys/devices/virtual/* ]] || continue   # zram, dm, loop
+    [[ -z ${SYS_CTRL[${ctrl}]:-} ]] || continue                       # system disk
+    if ! info=$(lsblk -J -b -o NAME,PATH,TYPE,SIZE,RM,HOTPLUG,TRAN,MODEL,FSTYPE,LABEL,MOUNTPOINTS "/dev/${n}" \
+                | jq -r "${JQ}"); then
+        SKIPPED+=("/dev/${n} (could not read its partition table)"); continue
+    fi
     while IFS=$'\t' read -r path size rm hot tran model fs label mnt kids; do
-        if (( kids > 0 )); then SKIPPED+=("$path (in use: open LUKS/LVM/RAID on it)"); continue; fi
-        if (( size < 256*1024*1024 )); then SKIPPED+=("$path (smaller than 256 MiB)"); continue; fi
-        if grep -qx "$path" <(awk 'NR>1 {print $1}' /proc/swaps); then SKIPPED+=("$path (active swap)"); continue; fi
+        [[ -n ${path} ]] || continue
+        if (( kids > 0 )); then SKIPPED+=("${path} (in use: open LUKS/LVM/RAID on it)"); continue; fi
+        if (( size < 256*1024*1024 )); then SKIPPED+=("${path} (smaller than 256 MiB)"); continue; fi
+        if [[ -n ${SWAPDEV[${path}]:-} ]]; then SKIPPED+=("${path} (active swap)"); continue; fi
+        hsize=$(numfmt --to=iec-i --suffix=B "${size}") || hsize="${size}B"
         s=0
-        [[ $rm == true ]]  && (( s += 40 ))
-        [[ $hot == true ]] && (( s += 30 ))
-        [[ $tran =~ ^(usb|mmc|sd|ieee1394)$ ]] && (( s += 20 ))
-        [[ $mnt == - ]]    && (( s += 5 ))
-        [[ $fs == - || $fs == f2fs ]] && (( s += 5 ))
-        C_DEV+=("$path") C_SIZE+=("$size") C_SCORE+=("$s") C_TRAN+=("$tran")
-        C_MODEL+=("$model") C_FS+=("$fs") C_LABEL+=("$label") C_MNT+=("$mnt")
-    done < <(lsblk -J -b -o NAME,PATH,TYPE,SIZE,RM,HOTPLUG,TRAN,MODEL,FSTYPE,LABEL,MOUNTPOINTS "/dev/$n" | jq -r "$JQ")
-done
+        [[ ${rm} == true ]]  && (( s += 40 ))
+        [[ ${hot} == true ]] && (( s += 30 ))
+        [[ ${tran} =~ ^(usb|mmc|sd|ieee1394)$ ]] && (( s += 20 ))
+        [[ ${mnt} == - ]]    && (( s += 5 ))
+        [[ ${fs} == - || ${fs} == f2fs ]] && (( s += 5 ))
+        C_DEV+=("${path}") C_SIZE+=("${size}") C_HSIZE+=("${hsize}") C_SCORE+=("${s}") C_TRAN+=("${tran}")
+        C_MODEL+=("${model}") C_FS+=("${fs}") C_LABEL+=("${label}") C_MNT+=("${mnt}")
+    done <<< "${info}"
+done <<< "${disks}"
 
 (( ${#C_DEV[@]} > 0 )) || { printf '%s\n' "${SKIPPED[@]/#/skipped: }"; die "no formattable non-system volumes found"; }
 
-mapfile -t ORDER < <(for i in "${!C_DEV[@]}"; do printf '%s\t%s\n' "${C_SCORE[$i]}" "$i"; done | sort -t$'\t' -k1,1nr -k2,2n | cut -f2)
+# Menu order: score descending, then discovery order (stable insertion sort).
+ORDER=()
+for i in "${!C_DEV[@]}"; do
+    j=${#ORDER[@]}
+    while (( j > 0 && C_SCORE[ORDER[j-1]] < C_SCORE[i] )); do ORDER[j]=${ORDER[j-1]}; (( j-- )); done
+    ORDER[j]=${i}
+done
 
 # ---- menu -------------------------------------------------------------------
 printf '\n\e[1m%-3s %-14s %8s %5s  %-5s %-22s %-7s %-14s %s\e[0m\n' '#' DEVICE SIZE SCORE TRAN MODEL FSTYPE LABEL MOUNTED
@@ -86,35 +120,35 @@ k=0
 for i in "${ORDER[@]}"; do
     (( k++ ))
     mark=' '; (( k == 1 )) && mark='*'
-    printf '%s%-2s %-14s %8s %5s  %-5s %-22.22s %-7s %-14.14s %s\n' "$mark" "$k" "${C_DEV[$i]}" \
-        "$(numfmt --to=iec-i --suffix=B "${C_SIZE[$i]}")" "${C_SCORE[$i]}" "${C_TRAN[$i]}" \
-        "${C_MODEL[$i]}" "${C_FS[$i]}" "${C_LABEL[$i]}" "${C_MNT[$i]}"
+    printf '%s%-2s %-14s %8s %5s  %-5s %-22.22s %-7s %-14.14s %s\n' "${mark}" "${k}" "${C_DEV[${i}]}" \
+        "${C_HSIZE[${i}]}" "${C_SCORE[${i}]}" "${C_TRAN[${i}]}" \
+        "${C_MODEL[${i}]}" "${C_FS[${i}]}" "${C_LABEL[${i}]}" "${C_MNT[${i}]}"
 done
-for s in "${SKIPPED[@]}"; do printf '    \e[2mnot offered: %s\e[0m\n' "$s"; done
+for s in "${SKIPPED[@]}"; do printf '    \e[2mnot offered: %s\e[0m\n' "${s}"; done
 printf '\e[2m    system disks are never listed. score: removable+40 hotplug+30 usb/sd+20 unmounted+5 empty/f2fs+5\e[0m\n\n'
 
 read -rp "Format which? [1] " pick
 pick=${pick:-1}
-if ! [[ $pick =~ ^[0-9]+$ ]] || ! (( pick >= 1 && pick <= ${#ORDER[@]} )); then
+if ! [[ ${pick} =~ ^[0-9]+$ ]] || ! (( pick >= 1 && pick <= ${#ORDER[@]} )); then
     die "invalid choice"
 fi
 i=${ORDER[$((pick-1))]}
-DEV=${C_DEV[$i]}
+DEV=${C_DEV[${i}]}
 
-deflabel=${C_LABEL[$i]}; [[ $deflabel == - ]] && deflabel=Scratch
-read -rp "Label [$deflabel] " LABEL
-LABEL=${LABEL:-$deflabel}
+deflabel=${C_LABEL[${i}]}; [[ ${deflabel} == - ]] && deflabel=Scratch
+read -rp "Label [${deflabel}] " LABEL
+LABEL=${LABEL:-${deflabel}}
 
 read -rp "Encrypt with LUKS2? [y/N] " enc
-ENCRYPT=0; [[ $enc =~ ^[Yy] ]] && ENCRYPT=1
+ENCRYPT=0; [[ ${enc} =~ ^[Yy] ]] && ENCRYPT=1
 
 # ---- confirm ----------------------------------------------------------------
 echo
-printf '\e[1;31mThis ERASES everything on %s\e[0m  (%s, %s, now: %s "%s")\n' "$DEV" \
-    "$(numfmt --to=iec-i --suffix=B "${C_SIZE[$i]}")" "${C_MODEL[$i]}" "${C_FS[$i]}" "${C_LABEL[$i]}"
-[[ ${C_MNT[$i]} != - ]] && echo "It is mounted at ${C_MNT[$i]} and will be unmounted."
+printf '\e[1;31mThis ERASES everything on %s\e[0m  (%s, %s, now: %s "%s")\n' "${DEV}" \
+    "${C_HSIZE[${i}]}" "${C_MODEL[${i}]}" "${C_FS[${i}]}" "${C_LABEL[${i}]}"
+[[ ${C_MNT[${i}]} != - ]] && echo "It is mounted at ${C_MNT[${i}]} and will be unmounted."
 (( C_SCORE[i] < 70 )) && printf '\e[1;33mWARNING: this does NOT look like removable media.\e[0m\n'
-printf 'New: F2FS, block size %s, label "%s", root dir owned by %s.\n' "$PAGESIZE" "$LABEL" "$USER"
+printf 'New: F2FS, block size %s, label "%s", root dir owned by %s.\n' "${PAGESIZE}" "${LABEL}" "${USER}"
 (( PAGESIZE == 16384 )) && echo "Note: 16 KiB blocks mount only on 16K-page kernels (Asahi), not x86."
 if (( ENCRYPT )); then
     echo "Encryption: LUKS2, AES-XTS 512-bit, sha512, argon2id pinned at 4 GiB x 8 passes x 4 lanes —"
@@ -127,12 +161,12 @@ fi
 # no keyboard-LED reading (unreliable over Bluetooth). Left on, Caps Lock
 # inverts the passphrase both times, the repeat check passes, and the
 # mistake only shows at the first unlock.
-name=$(basename "$DEV"); tries=0
+name=$(basename "${DEV}"); tries=0
 while :; do
-    read -rp "Type the device name ($name) in lower case to proceed: " ans || die "aborted — nothing changed"
-    [[ $ans == "$name" ]] && break
-    if [[ $ans == "${name^^}" ]] && (( ++tries < 5 )); then
-        printf '\e[1;33mThat arrived as "%s" — Caps Lock is ON.\e[0m Turn it off and type it again.\n' "$ans"
+    read -rp "Type the device name (${name}) in lower case to proceed: " ans || die "aborted — nothing changed"
+    [[ ${ans} == "${name}" ]] && break
+    if [[ ${ans} == "${name^^}" ]] && (( ++tries < 5 )); then
+        printf '\e[1;33mThat arrived as "%s" — Caps Lock is ON.\e[0m Turn it off and type it again.\n' "${ans}"
         continue
     fi
     die "not confirmed — nothing changed"
@@ -141,9 +175,9 @@ done
 if (( ENCRYPT )); then
     while :; do
         read -rsp "New passphrase: " PW || die "aborted — nothing changed"; echo
-        [[ -n $PW ]] || { echo "empty — try again"; continue; }
+        [[ -n ${PW} ]] || { echo "empty — try again"; continue; }
         read -rsp "Repeat passphrase: " PW2 || die "aborted — nothing changed"; echo
-        [[ $PW == "$PW2" ]] && break
+        [[ ${PW} == "${PW2}" ]] && break
         echo "do not match — try again"
     done
     unset PW2
@@ -151,40 +185,40 @@ fi
 
 # ---- do it ------------------------------------------------------------------
 sudo -v || die "sudo failed"
-if findmnt -rn -S "$DEV" >/dev/null; then
-    udisksctl unmount -b "$DEV" >/dev/null 2>&1 || true
-    findmnt -rn -S "$DEV" >/dev/null && { sudo umount -A "$DEV" || die "could not unmount $DEV (busy?)"; }
+if findmnt -rn -S "${DEV}" >/dev/null; then
+    udisksctl unmount -b "${DEV}" >/dev/null 2>&1 || true
+    findmnt -rn -S "${DEV}" >/dev/null && { sudo umount -A "${DEV}" || die "could not unmount ${DEV} (busy?)"; }
 fi
-sudo wipefs -aq "$DEV" || die "wipefs failed"
+sudo wipefs -aq "${DEV}" || die "wipefs failed"
 
-FSDEV=$DEV
+FSDEV=${DEV}
 if (( ENCRYPT )); then
     echo "Writing LUKS2 header (argon2id runs now, a few seconds) ..."
-    printf '%s' "$PW" | sudo cryptsetup luksFormat -q "${LUKS_ARGS[@]}" --label "$LABEL" \
-        --key-file - "$DEV" || die "luksFormat failed"
+    printf '%s' "${PW}" | sudo cryptsetup luksFormat -q "${LUKS_ARGS[@]}" --label "${LABEL}" \
+        --key-file - "${DEV}" || die "luksFormat failed"
     # Harden only: refuse anything weaker than the pinned parameters.
-    if ! sudo cryptsetup luksDump --dump-json-metadata "$DEV" | jq -e '
+    if ! sudo cryptsetup luksDump --dump-json-metadata "${DEV}" | jq -e '
             (.keyslots | length) == 1
             and all(.keyslots[]; .kdf.type == "argon2id" and .kdf.memory == 4194304
                                  and .kdf.time == 8 and .kdf.cpus == 4
                                  and .af.hash == "sha512")
             and all(.digests[]; .hash == "sha512")' >/dev/null; then
-        sudo cryptsetup erase -q "$DEV"; sudo wipefs -aq "$DEV"
+        sudo cryptsetup erase -q "${DEV}"; sudo wipefs -aq "${DEV}"
         die "LUKS header did not match the pinned KDF — header erased, nothing left behind"
     fi
-    MAP=luks-$(sudo cryptsetup luksUUID "$DEV")
+    MAP=luks-$(sudo cryptsetup luksUUID "${DEV}")
     echo "Unlocking ..."
-    printf '%s' "$PW" | sudo cryptsetup open --key-file - "$DEV" "$MAP" || die "unlock failed"
+    printf '%s' "${PW}" | sudo cryptsetup open --key-file - "${DEV}" "${MAP}" || die "unlock failed"
     unset PW
-    FSDEV=/dev/mapper/$MAP
+    FSDEV=/dev/mapper/${MAP}
     printf '\e[32mLUKS2 verified: argon2id 4 GiB / 8 passes / 4 lanes, sha512.\e[0m\n'
 fi
 
-sudo "$MKFS" -f -q -b "$PAGESIZE" -l "$LABEL" -R "$(id -u):$(id -g)" "$FSDEV" || die "mkfs.f2fs failed"
+sudo "${MKFS}" -f -q -b "${PAGESIZE}" -l "${LABEL}" -R "${UID}:${GID}" "${FSDEV}" || die "mkfs.f2fs failed"
 sudo udevadm settle
-printf '\e[32mFormatted %s as F2FS (%s-byte blocks).\e[0m\n' "$FSDEV" "$PAGESIZE"
-for _ in 1 2 3 4 5 6; do findmnt -rn -S "$FSDEV" >/dev/null && break; sleep 0.5; done  # desktop automount
-findmnt -rn -S "$FSDEV" >/dev/null || udisksctl mount -b "$FSDEV" >/dev/null 2>&1
-mp=$(findmnt -rno TARGET -S "$FSDEV" | head -1)
-if [[ -n $mp ]]; then echo "Mounted at $mp"; else echo "(mount it with: udisksctl mount -b $FSDEV)"; fi
-(( ENCRYPT )) && echo "Before unplugging: eject in Nemo, or: udisksctl unmount -b $FSDEV && udisksctl lock -b $DEV"
+printf '\e[32mFormatted %s as F2FS (%s-byte blocks).\e[0m\n' "${FSDEV}" "${PAGESIZE}"
+for _ in 1 2 3 4 5 6; do findmnt -rn -S "${FSDEV}" >/dev/null && break; sleep 0.5; done  # desktop automount
+findmnt -rn -S "${FSDEV}" >/dev/null || udisksctl mount -b "${FSDEV}" >/dev/null 2>&1
+mp=$(findmnt -rno TARGET -S "${FSDEV}" | head -1)
+if [[ -n ${mp} ]]; then echo "Mounted at ${mp}"; else echo "(mount it with: udisksctl mount -b ${FSDEV})"; fi
+(( ENCRYPT )) && echo "Before unplugging: eject in Nemo, or: udisksctl unmount -b ${FSDEV} && udisksctl lock -b ${DEV}"

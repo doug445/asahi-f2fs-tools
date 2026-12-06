@@ -15,8 +15,8 @@ VER=1.17.0
 COMMIT=83fd39a184df96db5def895ddc55bf68e720ef76
 URL=https://git.kernel.org/pub/scm/linux/kernel/git/jaegeuk/f2fs-tools.git
 PREFIX=/opt/f2fs-tools
-SRC=${F2FS_SRC:-$HOME/src/f2fs-tools}
-LOG=${XDG_CACHE_HOME:-$HOME/.cache}/f2fs-setup-build.log
+SRC=${F2FS_SRC:-${HOME}/src/f2fs-tools}
+LOG=${XDG_CACHE_HOME:-${HOME}/.cache}/f2fs-setup-build.log
 
 RUNTIME_PKGS=(jq cryptsetup udisks2 util-linux lzo lz4-libs libuuid libselinux pcre2)
 BUILD_PKGS=(git autoconf automake libtool gcc make pkgconf-pkg-config
@@ -25,26 +25,26 @@ BUILD_PKGS=(git autoconf automake libtool gcc make pkgconf-pkg-config
 die() { printf '\e[31mf2fs-setup:\e[0m %s\n' "$*" >&2; exit 1; }
 say() { printf '\e[1mf2fs-setup:\e[0m %s\n' "$*"; }
 
-[[ $EUID -ne 0 ]] || die "run as your user, not root (it uses sudo itself)"
+[[ ${EUID} -ne 0 ]] || die "run as your user, not root (it uses sudo itself)"
 
 tools_ok() {
     local b
     for b in mkfs.f2fs fsck.f2fs; do
-        [[ -x $PREFIX/sbin/$b ]] || return 1
-        ldd "$PREFIX/sbin/$b" 2>/dev/null | grep -q 'not found' && return 1
+        [[ -x ${PREFIX}/sbin/${b} ]] || return 1
+        ldd "${PREFIX}/sbin/${b}" 2>/dev/null | grep -q 'not found' && return 1
     done
-    "$PREFIX/sbin/mkfs.f2fs" -V 2>/dev/null | grep -qF "mkfs.f2fs $VER "
+    "${PREFIX}/sbin/mkfs.f2fs" -V 2>/dev/null | grep -qF "mkfs.f2fs ${VER} "
 }
 
 did=0
 
 # ---- packages -------------------------------------------------------------
 need=()
-for p in "${RUNTIME_PKGS[@]}"; do rpm -q --quiet "$p" || need+=("$p"); done
+for p in "${RUNTIME_PKGS[@]}"; do rpm -q --quiet "${p}" || need+=("${p}"); done
 build=0
 tools_ok || build=1
 if (( build )); then
-    for p in "${BUILD_PKGS[@]}"; do rpm -q --quiet "$p" || need+=("$p"); done
+    for p in "${BUILD_PKGS[@]}"; do rpm -q --quiet "${p}" || need+=("${p}"); done
 fi
 if (( ${#need[@]} )); then
     say "installing: ${need[*]}"
@@ -54,35 +54,36 @@ fi
 
 # ---- upstream f2fs-tools --------------------------------------------------
 if (( build )) && ! tools_ok; then     # runtime libs may have been all it needed
-    say "building f2fs-tools $VER into $PREFIX (about a minute) ..."
-    if [[ -d $SRC/.git ]]; then
-        git -C "$SRC" fetch -q --tags origin || die "git fetch failed"
+    say "building f2fs-tools ${VER} into ${PREFIX} (about a minute) ..."
+    if [[ -d ${SRC}/.git ]]; then
+        git -C "${SRC}" fetch -q --tags origin || die "git fetch failed"
     else
-        mkdir -p "$(dirname "$SRC")" || die "could not create $(dirname "$SRC")"
-        git clone -q "$URL" "$SRC" || die "git clone failed"
+        mkdir -p "$(dirname "${SRC}")" || die "could not create $(dirname "${SRC}")"
+        git clone -q "${URL}" "${SRC}" || die "git clone failed"
     fi
-    got=$(git -C "$SRC" rev-parse -q --verify "$VER^{commit}") || die "tag $VER not found in $URL"
-    [[ $got == "$COMMIT" ]] || die "tag $VER is $got, expected pinned $COMMIT — refusing to build"
-    git -C "$SRC" checkout -q --detach "$COMMIT" || die "checkout failed"
-    git -C "$SRC" clean -xfdq || die "git clean failed"
-    mkdir -p "$(dirname "$LOG")"
-    ( cd "$SRC" && ./autogen.sh && ./configure --prefix="$PREFIX" --disable-shared --enable-static \
-        && make -j"$(nproc)" ) > "$LOG" 2>&1 || die "build failed — see $LOG"
+    got=$(git -C "${SRC}" rev-parse -q --verify "${VER}^{commit}") || die "tag ${VER} not found in ${URL}"
+    [[ ${got} == "${COMMIT}" ]] || die "tag ${VER} is ${got}, expected pinned ${COMMIT} — refusing to build"
+    git -C "${SRC}" checkout -q --detach "${COMMIT}" || die "checkout failed"
+    git -C "${SRC}" clean -xfdq || die "git clean failed"
+    mkdir -p "${LOG%/*}" || die "could not create ${LOG%/*}"
+    jobs=$(nproc) || jobs=1
+    ( cd "${SRC}" && ./autogen.sh && ./configure --prefix="${PREFIX}" --disable-shared --enable-static \
+        && make -j"${jobs}" ) > "${LOG}" 2>&1 || die "build failed — see ${LOG}"
     # shellcheck disable=SC2024  # log is yours; only make install needs root
-    sudo make -C "$SRC" install >> "$LOG" 2>&1 || die "install failed — see $LOG"
-    tools_ok || die "$PREFIX still not usable after build — see $LOG"
+    sudo make -C "${SRC}" install >> "${LOG}" 2>&1 || die "install failed — see ${LOG}"
+    tools_ok || die "${PREFIX} still not usable after build — see ${LOG}"
     did=1
 fi
 
 # ---- the scripts themselves (only when run from a repo clone) -------------
 here=$(dirname "$(readlink -f "$0")")
-if [[ $here != /usr/local/bin && -f $here/f2fsformat && -f $here/f2fsfsck ]]; then
+if [[ ${here} != /usr/local/bin && -f ${here}/f2fsformat && -f ${here}/f2fsfsck ]]; then
     for f in f2fsformat f2fsfsck f2fs-setup; do
-        if ! cmp -s "$here/$f" "/usr/local/bin/$f"; then
-            sudo /usr/bin/install -m 0755 "$here/$f" "/usr/local/bin/$f" || die "could not install $f"
-            say "installed /usr/local/bin/$f"; did=1
+        if ! cmp -s "${here}/${f}" "/usr/local/bin/${f}"; then
+            sudo /usr/bin/install -m 0755 "${here}/${f}" "/usr/local/bin/${f}" || die "could not install ${f}"
+            say "installed /usr/local/bin/${f}"; did=1
         fi
     done
 fi
 
-(( did )) && say "done." || say "all dependencies present."
+if (( did )); then say "done."; else say "all dependencies present."; fi
