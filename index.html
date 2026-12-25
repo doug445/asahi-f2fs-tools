@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>F2FS on 16 KiB page ARM64 Linux: format and fsck — asahi-f2fs-tools</title>
+<meta name="description" content="Format and check F2FS drives on any ARM64 Linux with a 16 KiB page kernel: Asahi Linux on Apple Silicon, Raspberry Pi 5 and others. Optional LUKS2 encryption with argon2id at 4 GiB.">
+<link rel="canonical" href="https://doug445.github.io/asahi-f2fs-tools/">
+<meta name="author" content="Will MacKinnon">
+<meta name="theme-color" content="#05060f">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="asahi-f2fs-tools">
+<meta property="og:title" content="F2FS on 16 KiB page ARM64 Linux">
+<meta property="og:description" content="Format and check F2FS drives on Asahi Linux, Raspberry Pi 5 and any other ARM64 Linux with a 16 KiB page kernel. Optional LUKS2.">
+<meta property="og:url" content="https://doug445.github.io/asahi-f2fs-tools/">
+<meta property="og:image" content="https://doug445.github.io/asahi-f2fs-tools/social.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="F2FS-tools 16KiB AArch64">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="hero">
+  <div class="wrap">
+    <img src="logo.png" width="1096" height="1096" fetchpriority="high" alt="F2FS-tools 16KiB AArch64">
+    <h1>F2FS drives that mount on 16 KiB page ARM64 Linux</h1>
+    <p class="lede">
+      <strong>asahi-f2fs-tools</strong> formats and checks F2FS drives on any ARM64 Linux with a
+      16 KiB page kernel: Asahi Linux on Apple Silicon, Raspberry Pi 5, and others. Encryption with
+      LUKS2 is optional.
+    </p>
+    <div class="cta">
+      <a class="btn primary" href="https://github.com/doug445/asahi-f2fs-tools">Get it on GitHub</a>
+      <a class="btn" href="https://github.com/doug445/asahi-f2fs-tools/releases/tag/v1.0.0">Release 1.0.0</a>
+      <a class="btn" href="#install">Install</a>
+    </div>
+    <p class="meta">Version 1.0.0, 25 December 2026</p>
+  </div>
+</header>
+
+<main class="wrap">
+
+<h2 id="why">Why a normal F2FS drive will not mount</h2>
+<p>
+  F2FS block size must equal the kernel page size. f2fs-tools 1.16, which Fedora still ships, always
+  writes 4 KiB blocks. On a 16 KiB page kernel, every volume it makes is refused:
+</p>
+<pre><code>F2FS-fs (sda1): Invalid log_blocksize (12), supports only 14</code></pre>
+<p>
+  Upstream f2fs-tools 1.17.0 can write 16 KiB blocks. These scripts build it from a pinned commit,
+  keep it apart from your distribution's package, and drive it safely.
+</p>
+
+<h2 id="commands">The commands</h2>
+<div class="scroll"><table>
+<thead><tr><th>Command</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>f2fsformat</code></td><td>Lists the drives that are not part of your system, removable ones first, and formats the one you pick with blocks that match your kernel. Offers LUKS2.</td></tr>
+<tr><td><code>f2fsfsck</code></td><td>Finds F2FS volumes, unmounts them, runs a full check and repair, and mounts them where they were. Add <code>-n</code> for a dry run.</td></tr>
+<tr><td><code>f2fs-setup</code></td><td>Installs whatever is missing, on distributions with dnf.</td></tr>
+</tbody>
+</table></div>
+
+<h2 id="systems">Supported systems</h2>
+<p>
+  Any ARM64 Linux whose kernel has 16 KiB pages and F2FS, version 6.7 or later. To check yours:
+</p>
+<pre><code>uname -mr &amp;&amp; getconf PAGESIZE    # want: aarch64, 6.7 or later, 16384</code></pre>
+<div class="scroll"><table>
+<thead><tr><th>System</th><th>Setup</th></tr></thead>
+<tbody>
+<tr><td>Fedora Asahi Remix on Apple Silicon</td><td><code>install.sh</code></td></tr>
+<tr><td>Other Asahi distributions</td><td>By hand</td></tr>
+<tr><td>Raspberry Pi 5 with 64-bit Raspberry Pi OS</td><td>By hand</td></tr>
+<tr><td>Any other ARM64 kernel with 16 KiB pages</td><td><code>install.sh</code> if it uses dnf, otherwise by hand</td></tr>
+</tbody>
+</table></div>
+<p>
+  Developed and tested on Fedora Asahi Remix. The by-hand build is tested in a Debian 13 ARM64
+  container on a 16 KiB kernel, not on Raspberry Pi hardware.
+</p>
+
+<h2 id="install">Install</h2>
+<h3>Fedora Asahi Remix, and others with dnf</h3>
+<pre><code>git clone https://github.com/doug445/asahi-f2fs-tools.git ~/src/f2fs-scripts &amp;&amp;
+~/src/f2fs-scripts/install.sh</code></pre>
+<p>Then plug in a drive and run <code>f2fsformat</code> as your normal user.</p>
+<h3>Debian, Ubuntu, Raspberry Pi OS and the rest</h3>
+<p>
+  Three steps: packages, upstream f2fs-tools, scripts. The
+  <a href="https://github.com/doug445/asahi-f2fs-tools#other-distributions">README has the commands to paste</a>.
+</p>
+
+<h2 id="safety">What stops it erasing the wrong disk</h2>
+<ul>
+  <li>It never lists a disk that shares a controller with <code>/</code>, <code>/boot</code>, <code>/boot/efi</code>, <code>/home</code>, <code>/usr</code>, <code>/var</code> or swap. On a Mac that covers the whole internal SSD, macOS included.</li>
+  <li>If it cannot work out which disk your system is on, it stops.</li>
+  <li>It warns when the target does not look like removable media.</li>
+  <li>You type the device name before anything is erased.</li>
+</ul>
+<div class="warn">
+  <strong>Only those mount points are protected.</strong> If your system boots from a different disk
+  than <code>/</code>, such as a Raspberry Pi with <code>/boot/firmware</code> on an SD card and
+  <code>/</code> on NVMe, that card is offered and may be the default. Check the MOUNTED column
+  before you choose.
+</div>
+
+<h2 id="encryption">Optional encryption</h2>
+<p>
+  LUKS2 with AES-XTS 512-bit, sha512, and argon2id at 4 GiB of memory, 10 passes and 4 lanes. After
+  writing the header, the script reads it back and checks every value. If anything differs, it erases
+  the header and stops, so you never end up with a weaker volume than you asked for.
+</p>
+<p>
+  You need 4 GiB of free RAM to format and at every unlock. None of this rescues a weak passphrase.
+</p>
+
+<h2 id="limits">Limits</h2>
+<ul>
+  <li>These drives mount only on 16 KiB page kernels, 6.7 or later. x86 machines, and ARM64 kernels with 4 KiB or 64 KiB pages, cannot read them.</li>
+  <li>f2fs-tools 1.16 cannot check them. Install these tools on every machine that might need to repair one.</li>
+  <li><code>f2fsfsck</code> sees an encrypted volume only while it is unlocked.</li>
+</ul>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>By Will MacKinnon. <a href="https://github.com/doug445/asahi-f2fs-tools">Source</a> and <a href="https://github.com/doug445/asahi-f2fs-tools/issues">issues</a> on GitHub. See also <a href="https://doug445.github.io/AsahiLocker/">AsahiLocker</a>, LUKS2 encryption for Fedora Asahi Remix.</p>
+    <p>Unofficial. Not affiliated with or endorsed by Apple, the Asahi Linux project, Raspberry Pi or the f2fs-tools maintainers. Apple and the Apple logo are trademarks of Apple Inc.</p>
+  </div>
+</footer>
+</body>
+</html>
