@@ -2,7 +2,7 @@
 # f2fsformat — pick a non-system volume (removable media ranked first) and
 # format it F2FS with block size = kernel page size (16 KiB on Asahi).
 # Uses upstream f2fs-tools in /opt/f2fs-tools (Fedora's 1.16 cannot do -b).
-# Optional LUKS2: argon2id 4 GiB, 8 passes, parallel 4, sha512 — verified after writing.
+# Optional LUKS2: argon2id 4 GiB, 10 passes, parallel 4, sha512 — verified after writing.
 # Run as your normal user; it calls sudo only for the destructive steps.
 set -uo pipefail
 
@@ -151,7 +151,7 @@ printf '\e[1;31mThis ERASES everything on %s\e[0m  (%s, %s, now: %s "%s")\n' "${
 printf 'New: F2FS, block size %s, label "%s", root dir owned by %s.\n' "${PAGESIZE}" "${LABEL}" "${USER}"
 (( PAGESIZE == 16384 )) && echo "Note: 16 KiB blocks mount only on 16K-page kernels (Asahi), not x86."
 if (( ENCRYPT )); then
-    echo "Encryption: LUKS2, AES-XTS 512-bit, sha512, argon2id pinned at 4 GiB x 8 passes x 4 lanes —"
+    echo "Encryption: LUKS2, AES-XTS 512-bit, sha512, argon2id pinned at 4 GiB x 10 passes x 4 lanes —"
     echo "            every passphrase guess costs an attacker 4 GiB of RAM and seconds of work."
     echo "            Unlocking takes several seconds and needs 4 GiB of free RAM."
 fi
@@ -200,7 +200,7 @@ if (( ENCRYPT )); then
     if ! sudo cryptsetup luksDump --dump-json-metadata "${DEV}" | jq -e '
             (.keyslots | length) == 1
             and all(.keyslots[]; .kdf.type == "argon2id" and .kdf.memory == 4194304
-                                 and .kdf.time == 8 and .kdf.cpus == 4
+                                 and .kdf.time == 10 and .kdf.cpus == 4
                                  and .af.hash == "sha512")
             and all(.digests[]; .hash == "sha512")' >/dev/null; then
         sudo cryptsetup erase -q "${DEV}"; sudo wipefs -aq "${DEV}"
@@ -211,7 +211,7 @@ if (( ENCRYPT )); then
     printf '%s' "${PW}" | sudo cryptsetup open --key-file - "${DEV}" "${MAP}" || die "unlock failed"
     unset PW
     FSDEV=/dev/mapper/${MAP}
-    printf '\e[32mLUKS2 verified: argon2id 4 GiB / 8 passes / 4 lanes, sha512.\e[0m\n'
+    printf '\e[32mLUKS2 verified: argon2id 4 GiB / 10 passes / 4 lanes, sha512.\e[0m\n'
 fi
 
 sudo "${MKFS}" -f -q -b "${PAGESIZE}" -l "${LABEL}" -R "${UID}:${GID}" "${FSDEV}" || die "mkfs.f2fs failed"
