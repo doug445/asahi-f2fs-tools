@@ -30,7 +30,7 @@ GID=$(id -g) || die "id -g failed"
 
 # LUKS2 parameters — pinned. Never lowered (harden only).
 LUKS_ARGS=(--type luks2 --cipher aes-xts-plain64 --key-size 512 --hash sha512
-           --pbkdf argon2id --pbkdf-memory 4194304 --pbkdf-force-iterations 8 --pbkdf-parallel 4
+           --pbkdf argon2id --pbkdf-memory 4194304 --pbkdf-force-iterations 10 --pbkdf-parallel 4
            --sector-size 4096)
 
 # ---- system disks: every disk behind a system mount or swap, plus every
