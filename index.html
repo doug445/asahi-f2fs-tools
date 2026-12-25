@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>F2FS on 16 KiB page ARM64 Linux: format and fsck — asahi-f2fs-tools</title>
-<meta name="description" content="Format and check F2FS drives on any ARM64 Linux with a 16 KiB page kernel: Asahi Linux on Apple Silicon, Raspberry Pi 5 and others. Optional LUKS2 encryption with argon2id at 4 GiB.">
+<title>F2FS on 16 KiB page AArch64 Linux: format and fsck — asahi-f2fs-tools</title>
+<meta name="description" content="Format and check F2FS drives on any AArch64 (ARM64) Linux with a 16 KiB page kernel: Asahi Linux on Apple Silicon, Raspberry Pi 5 and others. Optional LUKS2 encryption with argon2id at 4 GiB.">
 <link rel="canonical" href="https://doug445.github.io/asahi-f2fs-tools/">
 <meta name="author" content="Will MacKinnon">
 <meta name="theme-color" content="#05060f">
@@ -12,13 +12,13 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="asahi-f2fs-tools">
-<meta property="og:title" content="F2FS on 16 KiB page ARM64 Linux">
-<meta property="og:description" content="Format and check F2FS drives on Asahi Linux, Raspberry Pi 5 and any other ARM64 Linux with a 16 KiB page kernel. Optional LUKS2.">
+<meta property="og:title" content="F2FS on 16 KiB page AArch64 Linux">
+<meta property="og:description" content="Format and check F2FS drives on Asahi Linux, Raspberry Pi 5 and any other AArch64 (ARM64) Linux with a 16 KiB page kernel. Optional LUKS2.">
 <meta property="og:url" content="https://doug445.github.io/asahi-f2fs-tools/">
 <meta property="og:image" content="https://doug445.github.io/asahi-f2fs-tools/social.png">
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="640">
-<meta property="og:image:alt" content="A chip marked 16K ARM64, above the words F2FS-tools 16KiB AArch64">
+<meta property="og:image:alt" content="A chip marked 16K AArch64, above the words F2FS-tools 16KiB AArch64">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -26,10 +26,10 @@
 
 <header class="hero">
   <div class="wrap">
-    <img src="logo.png" width="1096" height="1096" fetchpriority="high" alt="A chip marked 16K ARM64, above the words F2FS-tools 16KiB AArch64">
-    <h1>F2FS drives that mount on 16 KiB page ARM64 Linux</h1>
+    <img src="logo.png" width="1096" height="1096" fetchpriority="high" alt="A chip marked 16K AArch64, above the words F2FS-tools 16KiB AArch64">
+    <h1>F2FS drives that mount on 16 KiB page AArch64 Linux</h1>
     <p class="lede">
-      <strong>asahi-f2fs-tools</strong> formats and checks F2FS drives on any ARM64 Linux with a
+      <strong>asahi-f2fs-tools</strong> formats and checks F2FS drives on any AArch64 (ARM64) Linux with a
       16 KiB page kernel: Asahi Linux on Apple Silicon, Raspberry Pi 5, and others. Encryption with
       LUKS2 is optional.
     </p>
@@ -65,9 +65,24 @@
 </tbody>
 </table></div>
 
+<h2 id="screens">What it looks like</h2>
+<p>
+  Real output from test systems, with a made-up user, drives, label and passphrase. The yellow notes
+  are added: a passphrase never shows as you type it. Choose your own, this one is public. Click a
+  picture to see it full size.
+</p>
+<figure>
+  <a href="f2fsformat.png"><img src="f2fsformat.png" width="1924" height="1402" loading="lazy" alt="Terminal: f2fsformat lists two USB drives, takes the label TRAVEL-BACKUP, asks for the device name and a passphrase, then reports the drive encrypted, formatted and mounted."></a>
+  <figcaption><code>f2fsformat</code> encrypts and formats a USB drive.</figcaption>
+</figure>
+<figure>
+  <a href="f2fsfsck.png"><img src="f2fsfsck.png" width="1924" height="1222" loading="lazy" alt="Terminal: f2fsfsck unmounts the encrypted drive TRAVEL-BACKUP, checks it, finds it clean and mounts it again."></a>
+  <figcaption><code>f2fsfsck</code> checks the same drive later and mounts it again.</figcaption>
+</figure>
+
 <h2 id="systems">Supported systems</h2>
 <p>
-  Any ARM64 Linux whose kernel has 16 KiB pages and F2FS, version 6.7 or later. To check yours:
+  Any AArch64 (ARM64) Linux whose kernel has 16 KiB pages and F2FS, version 6.7 or later. To check yours:
 </p>
 <pre><code>uname -mr &amp;&amp; getconf PAGESIZE    # want: aarch64, 6.7 or later, 16384</code></pre>
 <div class="scroll"><table>
@@ -76,11 +91,11 @@
 <tr><td>Fedora Asahi Remix on Apple Silicon</td><td><code>install.sh</code></td></tr>
 <tr><td>Other Asahi distributions</td><td>By hand</td></tr>
 <tr><td>Raspberry Pi 5 with 64-bit Raspberry Pi OS</td><td>By hand</td></tr>
-<tr><td>Any other ARM64 kernel with 16 KiB pages</td><td><code>install.sh</code> if it uses dnf, otherwise by hand</td></tr>
+<tr><td>Any other AArch64 kernel with 16 KiB pages</td><td><code>install.sh</code> if it uses dnf, otherwise by hand</td></tr>
 </tbody>
 </table></div>
 <p>
-  Developed and tested on Fedora Asahi Remix. The by-hand setup is tested on Debian 13 in an ARM64
+  Developed and tested on Fedora Asahi Remix. The by-hand setup is tested on Debian 13 in an AArch64
   virtual machine with a 16 KiB kernel, laid out like a Raspberry Pi that boots from an SD card with
   <code>/</code> on another disk. It has not been run on a real Raspberry Pi: if you try it,
   <a href="https://github.com/doug445/asahi-f2fs-tools/issues/new?template=works_here.yml">say how it went</a>.
@@ -90,6 +105,10 @@
 <h3>Fedora Asahi Remix, and others with dnf</h3>
 <pre><code>git clone https://github.com/doug445/asahi-f2fs-tools.git ~/src/f2fs-scripts &amp;&amp;
 ~/src/f2fs-scripts/install.sh</code></pre>
+<figure>
+  <a href="setup.png"><img src="setup.png" width="1924" height="1267" loading="lazy" alt="Terminal: git clone, then install.sh installs the packages, builds f2fs-tools 1.17.0, installs the three commands and reports each one ok."></a>
+  <figcaption>The first run installs everything and checks it.</figcaption>
+</figure>
 <p>Then plug in a drive and run <code>f2fsformat</code> as your normal user.</p>
 <h3>Debian, Ubuntu, Raspberry Pi OS and the rest</h3>
 <p>
@@ -114,7 +133,7 @@
   LUKS2 with AES-XTS 512-bit, sha512, and argon2id at 4 GiB of memory, 10 passes and 4 lanes. After
   writing the header, the script reads it back and checks every value. If anything differs, it erases
   the header and stops, so you never end up with a weaker volume than you asked for. Every change to
-  the scripts is tested by formatting a plain and an encrypted disk on ARM64.
+  the scripts is tested by formatting a plain and an encrypted disk on AArch64.
 </p>
 <p>
   You need 4 GiB of free RAM to format and at every unlock. None of this rescues a weak passphrase.
@@ -122,7 +141,7 @@
 
 <h2 id="limits">Limits</h2>
 <ul>
-  <li>These drives mount only on 16 KiB page kernels, 6.7 or later. x86 machines, and ARM64 kernels with 4 KiB or 64 KiB pages, cannot read them.</li>
+  <li>These drives mount only on 16 KiB page kernels, 6.7 or later. x86 machines, and AArch64 kernels with 4 KiB or 64 KiB pages, cannot read them.</li>
   <li>f2fs-tools 1.16 cannot check them. Install these tools on every machine that might need to repair one.</li>
   <li><code>f2fsfsck</code> sees an encrypted volume only while it is unlocked.</li>
 </ul>
