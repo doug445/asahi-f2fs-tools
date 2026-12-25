@@ -35,10 +35,10 @@
     </p>
     <div class="cta">
       <a class="btn primary" href="https://github.com/doug445/asahi-f2fs-tools">Get it on GitHub</a>
-      <a class="btn" href="https://github.com/doug445/asahi-f2fs-tools/releases/tag/v1.0.0">Release 1.0.0</a>
+      <a class="btn" href="https://github.com/doug445/asahi-f2fs-tools/releases/tag/v1.0.1">Release 1.0.1</a>
       <a class="btn" href="#install">Install</a>
     </div>
-    <p class="meta">Version 1.0.0, 25 December 2026</p>
+    <p class="meta">Version 1.0.1, 25 December 2026. Free, MIT license.</p>
   </div>
 </header>
 
@@ -80,8 +80,10 @@
 </tbody>
 </table></div>
 <p>
-  Developed and tested on Fedora Asahi Remix. The by-hand build is tested in a Debian 13 ARM64
-  container on a 16 KiB kernel, not on Raspberry Pi hardware.
+  Developed and tested on Fedora Asahi Remix. The by-hand setup is tested on Debian 13 in an ARM64
+  virtual machine with a 16 KiB kernel, laid out like a Raspberry Pi that boots from an SD card with
+  <code>/</code> on another disk. It has not been run on a real Raspberry Pi: if you try it,
+  <a href="https://github.com/doug445/asahi-f2fs-tools/issues/new?template=works_here.yml">say how it went</a>.
 </p>
 
 <h2 id="install">Install</h2>
@@ -97,23 +99,22 @@
 
 <h2 id="safety">What stops it erasing the wrong disk</h2>
 <ul>
-  <li>It never lists a disk that shares a controller with <code>/</code>, <code>/boot</code>, <code>/boot/efi</code>, <code>/home</code>, <code>/usr</code>, <code>/var</code> or swap. On a Mac that covers the whole internal SSD, macOS included.</li>
+  <li>It never lists a disk that shares a controller with <code>/</code>, <code>/boot</code>, <code>/boot/efi</code>, <code>/boot/firmware</code>, <code>/home</code>, <code>/usr</code>, <code>/var</code> or swap. On a Mac that covers the whole internal SSD, macOS included. On a Raspberry Pi it covers the SD card it boots from, even with <code>/</code> on another disk.</li>
   <li>If it cannot work out which disk your system is on, it stops.</li>
   <li>It warns when the target does not look like removable media.</li>
   <li>You type the device name before anything is erased.</li>
 </ul>
 <div class="warn">
-  <strong>Only those mount points are protected.</strong> If your system boots from a different disk
-  than <code>/</code>, such as a Raspberry Pi with <code>/boot/firmware</code> on an SD card and
-  <code>/</code> on NVMe, that card is offered and may be the default. Check the MOUNTED column
-  before you choose.
+  <strong>A disk mounted anywhere else is offered</strong>, and unmounted if you pick it. The MOUNTED
+  column shows where it is mounted. Check it before you choose.
 </div>
 
 <h2 id="encryption">Optional encryption</h2>
 <p>
   LUKS2 with AES-XTS 512-bit, sha512, and argon2id at 4 GiB of memory, 10 passes and 4 lanes. After
   writing the header, the script reads it back and checks every value. If anything differs, it erases
-  the header and stops, so you never end up with a weaker volume than you asked for.
+  the header and stops, so you never end up with a weaker volume than you asked for. Every change to
+  the scripts is tested by formatting a plain and an encrypted disk on ARM64.
 </p>
 <p>
   You need 4 GiB of free RAM to format and at every unlock. None of this rescues a weak passphrase.
@@ -130,7 +131,7 @@
 
 <footer>
   <div class="wrap">
-    <p>By Will MacKinnon. <a href="https://github.com/doug445/asahi-f2fs-tools">Source</a> and <a href="https://github.com/doug445/asahi-f2fs-tools/issues">issues</a> on GitHub. See also <a href="https://doug445.github.io/AsahiLocker/">AsahiLocker</a>, LUKS2 encryption for Fedora Asahi Remix.</p>
+    <p>By Will MacKinnon. <a href="https://github.com/doug445/asahi-f2fs-tools">Source</a> and <a href="https://github.com/doug445/asahi-f2fs-tools/issues">issues</a> on GitHub, under the <a href="https://github.com/doug445/asahi-f2fs-tools/blob/main/LICENSE">MIT license</a> (the logo is not covered: it contains Apple's trademarks). See also <a href="https://doug445.github.io/AsahiLocker/">AsahiLocker</a>, LUKS2 encryption for Fedora Asahi Remix.</p>
     <p>Unofficial. Not affiliated with or endorsed by Apple, the Asahi Linux project, Raspberry Pi or the f2fs-tools maintainers. Apple and the Apple logo are trademarks of Apple Inc.</p>
   </div>
 </footer>
