@@ -27,19 +27,21 @@
 # install.sh — full install of asahi-f2fs-tools on this machine.
 #
 #   ./install.sh              install everything (idempotent, safe to re-run)
-#   ./install.sh --uninstall  remove the scripts and /opt/f2fs-tools
+#   ./install.sh --uninstall  remove the scripts, man pages and /opt/f2fs-tools
 #
 # Full install =
 #   - runtime packages via dnf (jq cryptsetup udisks2 util-linux ...)
 #   - upstream f2fs-tools 1.17.0, built from the pinned commit into
 #     /opt/f2fs-tools (build packages installed only if a build is needed)
-#   - f2fsformat, f2fsfsck, f2fs-setup into /usr/local/bin
+#   - f2fsformat, f2fsfsck, f2fs-setup into /usr/local/bin, and their man
+#     pages into /usr/local/share/man/man8
 # then verifies all of it.
 #
 # Run as your normal user; it calls sudo itself.
 set -euo pipefail
 
 BIN=/usr/local/bin
+MAN=/usr/local/share/man/man8
 PREFIX=/opt/f2fs-tools
 VER=1.17.0
 SCRIPTS=(f2fsformat f2fsfsck f2fs-setup)
@@ -53,12 +55,15 @@ self=$(readlink -f "$0") || die "cannot resolve own path"
 here=${self%/*}
 for f in "${SCRIPTS[@]}"; do
     [[ -f ${here}/${f} ]] || die "${f} not found next to install.sh — run from a full clone"
+    [[ -f ${here}/man/${f}.8 ]] || die "man/${f}.8 not found next to install.sh — run from a full clone"
 done
 
 # ---- uninstall ------------------------------------------------------------
 if [[ ${1:-} == --uninstall ]]; then
     for f in "${SCRIPTS[@]}"; do
-        if [[ -e ${BIN}/${f} ]]; then sudo /usr/bin/rm -f "${BIN}/${f}"; say "removed ${BIN}/${f}"; fi
+        for path in "${BIN}/${f}" "${MAN}/${f}.8"; do
+            if [[ -e ${path} ]]; then sudo /usr/bin/rm -f "${path}"; say "removed ${path}"; fi
+        done
     done
     if [[ -d ${PREFIX} ]]; then sudo /usr/bin/rm -rf --one-file-system "${PREFIX}"; say "removed ${PREFIX}"; fi
     say "uninstalled. dnf packages were left in place (other software may use them)."
@@ -86,6 +91,11 @@ for f in "${SCRIPTS[@]}"; do
     else
         warn "BAD ${BIN}/${f} (missing or differs from repo)"; ok=0
     fi
+    if cmp -s "${here}/man/${f}.8" "${MAN}/${f}.8"; then
+        say "ok  ${MAN}/${f}.8"
+    else
+        warn "BAD ${MAN}/${f}.8 (missing or differs from repo)"; ok=0
+    fi
 done
 for b in mkfs.f2fs fsck.f2fs; do
     if [[ -x ${PREFIX}/sbin/${b} ]] && ! ldd "${PREFIX}/sbin/${b}" 2>/dev/null | grep -q 'not found'; then
@@ -102,4 +112,4 @@ fi
 case ":${PATH}:" in *":${BIN}:"*) ;; *) warn "${BIN} is not on your PATH";; esac
 
 (( ok )) || die "install incomplete — see warnings above"
-say "done. Commands: f2fsformat, f2fsfsck [-n] [dev...], f2fs-setup"
+say "done. Commands: f2fsformat, f2fsfsck [-n] [dev...], f2fs-setup. Each has a man page."

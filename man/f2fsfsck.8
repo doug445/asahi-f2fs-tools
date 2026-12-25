@@ -1,0 +1,105 @@
+.\" asahi-f2fs-tools - https://github.com/doug445/asahi-f2fs-tools
+.\" Copyright (c) 2026 Will MacKinnon
+.\" SPDX-License-Identifier: MIT
+.TH F2FSFSCK 8 2026-12-25 asahi\-f2fs\-tools "System Administration"
+.SH NAME
+f2fsfsck \- check and repair F2FS volumes, then mount them again
+.SH SYNOPSIS
+.B f2fsfsck
+.RB [ \-n ]
+.RI [ device " ...]"
+.SH DESCRIPTION
+.B f2fsfsck
+runs a full check on F2FS volumes and repairs what it can.
+A mounted volume is unmounted first and mounted again afterwards in the same
+place.
+Without a
+.IR device ,
+every F2FS volume on the system is checked.
+.PP
+It uses f2fs\-tools 1.17.0, because the 1.16
+.BR fsck.f2fs (8)
+cannot read volumes with 16 KiB blocks: it stops with \(lqMagic Mismatch\(rq.
+.PP
+Run it as your normal user. It calls
+.BR sudo (8)
+itself.
+.PP
+Skipped, with a message:
+.IP \(bu 2
+a volume mounted on
+.IR / ,
+.IR /boot ,
+.IR /boot/efi ,
+.IR /home ,
+.I /usr
+or
+.IR /var ;
+.IP \(bu 2
+a volume that cannot be unmounted because it is in use.
+.PP
+An encrypted volume can be checked only while it is unlocked.
+.PP
+If errors remain, or the check itself fails, the volume is left unmounted.
+.SH OPTIONS
+.TP
+.B \-n
+Dry run: report problems and repair nothing.
+It must come before any
+.IR device .
+.TP
+.I device
+A volume to check, under any name:
+.IR /dev/sda1 ,
+.IR /dev/mapper/luks\-UUID ,
+.IR /dev/disk/by\-label/NAME .
+.SH EXIT STATUS
+With several volumes, the highest of their results.
+.TP
+.B 0
+No errors, or no F2FS volumes were found.
+.TP
+.B 1
+Errors were found and corrected.
+.TP
+.B 4
+Errors remain.
+.TP
+.B 8
+The check could not be done: a volume was busy, or a
+.I device
+is not F2FS.
+.PP
+Any other status comes from
+.BR fsck.f2fs (8).
+.SH FILES
+.TP
+.I /opt/f2fs\-tools/sbin/fsck.f2fs
+The checker that it runs, installed by
+.BR f2fs\-setup (8).
+If anything it needs is missing, it runs
+.B f2fs\-setup
+first.
+.SH EXAMPLES
+Check every F2FS volume:
+.PP
+.RS 4
+.EX
+f2fsfsck
+.EE
+.RE
+.PP
+See whether one drive has problems, without repairing it:
+.PP
+.RS 4
+.EX
+f2fsfsck \-n /dev/sda1
+.EE
+.RE
+.SH REPORTING BUGS
+https://github.com/doug445/asahi\-f2fs\-tools/issues
+.SH SEE ALSO
+.BR f2fsformat (8),
+.BR f2fs\-setup (8),
+.BR fsck.f2fs (8),
+.BR udisksctl (1)

@@ -22,9 +22,17 @@ jobs:
         run: |
           shellcheck --version
           shellcheck -x -o all f2fsformat f2fsfsck f2fs-setup install.sh tests/format-test.sh
+      - name: man pages
+        run: |
+          command -v groff lexgrog || sudo apt-get install -y -q groff-base man-db
+          for f in f2fsformat f2fsfsck f2fs-setup; do
+            lexgrog "man/${f}.8"
+            warnings=$(groff -man -ww -Tutf8 -z "man/${f}.8" 2>&1)
+            test -z "${warnings}" || { echo "${warnings}"; exit 1; }
+          done
       - name: every script carries its license
         run: |
-          missing=$(git ls-files f2fsformat f2fsfsck f2fs-setup install.sh tests | xargs grep -L 'SPDX-License-Identifier: MIT') || true
+          missing=$(git ls-files f2fsformat f2fsfsck f2fs-setup install.sh man tests | xargs grep -L 'SPDX-License-Identifier: MIT') || true
           echo "without a license header: ${missing:-none}"
           test -z "${missing}"
 

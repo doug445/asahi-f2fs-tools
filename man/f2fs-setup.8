@@ -1,0 +1,83 @@
+.\" asahi-f2fs-tools - https://github.com/doug445/asahi-f2fs-tools
+.\" Copyright (c) 2026 Will MacKinnon
+.\" SPDX-License-Identifier: MIT
+.TH F2FS\-SETUP 8 2026-12-25 asahi\-f2fs\-tools "System Administration"
+.SH NAME
+f2fs\-setup \- install what f2fsformat and f2fsfsck need
+.SH SYNOPSIS
+.B f2fs\-setup
+.SH DESCRIPTION
+.B f2fs\-setup
+installs whatever
+.BR f2fsformat (8)
+and
+.BR f2fsfsck (8)
+need and do not find.
+Both run it themselves when something is missing, so you rarely have to.
+It is safe to run again: it installs only what is not there yet.
+.PP
+It takes no options.
+Run it as your normal user; it calls
+.BR sudo (8)
+itself.
+It needs
+.BR dnf (8).
+On distributions without dnf, follow \(lqOther distributions\(rq in README.md.
+.PP
+It installs:
+.IP \(bu 2
+the packages that the commands use, with dnf;
+.IP \(bu 2
+f2fs\-tools 1.17.0, built from source into
+.IR /opt/f2fs\-tools ,
+apart from the distribution's own package.
+The source must be at one exact, known commit, or nothing is built.
+The packages needed to build it are installed only when it has to be built;
+.IP \(bu 2
+when run from a clone of the project, the commands and their manual pages, if
+they differ from the installed ones.
+.SH EXIT STATUS
+.TP
+.B 0
+Everything is in place.
+.TP
+.B 1
+Something could not be installed. The message says what.
+.SH ENVIRONMENT
+.TP
+.B F2FS_SRC
+Where to keep the f2fs\-tools source. The default is
+.IR ~/src/f2fs\-tools .
+Files that do not belong to the source are deleted from this directory before a
+build.
+.TP
+.B XDG_CACHE_HOME
+Where to write the build log. The default is
+.IR ~/.cache .
+.SH FILES
+.TP
+.I /opt/f2fs\-tools
+f2fs\-tools 1.17.0.
+.TP
+.I /usr/local/bin
+The three commands.
+.TP
+.I /usr/local/share/man/man8
+Their manual pages.
+.TP
+.I ~/.cache/f2fs\-setup\-build.log
+The output of the last build.
+.SH NOTES
+To remove everything except the dnf packages, run this in a clone of the project:
+.PP
+.RS 4
+.EX
+\&./install.sh \-\-uninstall
+.EE
+.RE
+.SH REPORTING BUGS
+https://github.com/doug445/asahi\-f2fs\-tools/issues
+.SH SEE ALSO
+.BR f2fsformat (8),
+.BR f2fsfsck (8),
+.BR dnf (8)

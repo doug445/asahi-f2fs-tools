@@ -1,0 +1,145 @@
+.\" asahi-f2fs-tools - https://github.com/doug445/asahi-f2fs-tools
+.\" Copyright (c) 2026 Will MacKinnon
+.\" SPDX-License-Identifier: MIT
+.TH F2FSFORMAT 8 2026-12-25 asahi\-f2fs\-tools "System Administration"
+.SH NAME
+f2fsformat \- format a removable drive as F2FS on a 16 KiB page kernel
+.SH SYNOPSIS
+.B f2fsformat
+.SH DESCRIPTION
+.B f2fsformat
+lists the volumes that are safe to offer, asks which one to use, and formats it
+as F2FS with a block size equal to the page size of the running kernel.
+That is 16 KiB on Asahi Linux and on the default Raspberry Pi 5 kernel, where
+the 4 KiB volumes made by f2fs\-tools 1.16 do not mount.
+Encryption with LUKS2 is optional.
+.PP
+It takes no options: it asks for everything, so it needs a terminal.
+Run it as your normal user.
+It calls
+.BR sudo (8)
+itself.
+Nothing on a drive changes before you confirm.
+.PP
+If a disk has partitions, each partition is a volume; if not, the whole disk is.
+The volume you choose is formatted as it is. No partitions are made or changed.
+.SH THE LIST
+Never offered:
+.IP \(bu 2
+any disk on the same controller as a disk that holds
+.IR / ,
+.IR /boot ,
+.IR /boot/efi ,
+.IR /boot/firmware ,
+.IR /home ,
+.IR /usr ,
+.I /var
+or active swap.
+This covers the whole internal SSD of a Mac, macOS included;
+.IP \(bu 2
+virtual devices, such as zram, loop and device mapper;
+.IP \(bu 2
+a volume with something open on it, such as unlocked LUKS, LVM or RAID;
+.IP \(bu 2
+anything smaller than 256 MiB.
+.PP
+If it cannot work out which disks these are, it stops instead of guessing.
+.PP
+A volume mounted anywhere else is offered, and is unmounted if you choose it.
+The MOUNTED column shows where it is mounted: look at it before you choose.
+.PP
+The most likely drive comes first and is the default.
+Each volume is scored: removable 40, hot\-pluggable 30, USB or SD 20,
+not mounted 5, empty or already F2FS 5.
+Below 70 you are warned that it does not look like a removable drive.
+.SH PROMPTS
+.TP
+.B Format which?
+The number of the volume. Enter takes the first.
+.TP
+.B Label
+Enter keeps the present label, or uses
+.B Scratch
+if there is none.
+.TP
+.B Encrypt with LUKS2?
+Enter means no.
+.TP
+.B Type the device name
+For example
+.BR sda1 .
+Nothing is written before this.
+The name is always lower case, so typing it also shows that Caps Lock is off
+before you choose a passphrase.
+.TP
+.BR "New passphrase" , " Repeat passphrase"
+Only with encryption. Nothing appears as you type.
+.PP
+The new volume is mounted, and its top directory belongs to you.
+.SH ENCRYPTION
+The settings are fixed: LUKS2, aes\-xts\-plain64 with a 512\-bit key, sha512,
+4096\-byte sectors, and argon2id with 4 GiB of memory, 10 passes and 4 lanes.
+After writing the header,
+.B f2fsformat
+reads it back and compares it with these values.
+If anything differs, it erases the header and stops.
+.PP
+Formatting and every unlock need 4 GiB of free memory and take several seconds.
+The passphrase is piped to
+.BR cryptsetup (8)
+and never appears on a command line.
+There is no way to recover a lost passphrase.
+.SH EXIT STATUS
+.TP
+.B 0
+The volume was formatted.
+.TP
+.B 1
+You did not confirm, or something failed. The message says which.
+.SH FILES
+.TP
+.I /opt/f2fs\-tools/sbin/mkfs.f2fs
+The f2fs\-tools 1.17.0 that it uses, installed by
+.BR f2fs\-setup (8).
+If anything it needs is missing, it runs
+.B f2fs\-setup
+first.
+.SH EXAMPLES
+Format a drive, answering the questions:
+.PP
+.RS 4
+.EX
+f2fsformat
+.EE
+.RE
+.PP
+Unmount and lock an encrypted drive before unplugging it:
+.PP
+.RS 4
+.EX
+udisksctl unmount \-b /dev/mapper/luks\-UUID && udisksctl lock \-b /dev/sda1
+.EE
+.RE
+.PP
+Unlock and mount it again:
+.PP
+.RS 4
+.EX
+udisksctl unlock \-b /dev/sda1 && udisksctl mount \-b /dev/mapper/luks\-UUID
+.EE
+.RE
+.SH NOTES
+A volume mounts only on kernels whose page size equals its block size, and
+blocks larger than 4 KiB need Linux 6.7 or later.
+A drive formatted on a 16 KiB kernel cannot be read by an x86 computer.
+.SH REPORTING BUGS
+https://github.com/doug445/asahi\-f2fs\-tools/issues
+.PP
+Security problems: see SECURITY.md there.
+.SH SEE ALSO
+.BR f2fsfsck (8),
+.BR f2fs\-setup (8),
+.BR mkfs.f2fs (8),
+.BR cryptsetup (8),
+.BR lsblk (8),
+.BR udisksctl (1)

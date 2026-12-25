@@ -32,7 +32,7 @@
 #     separate from Fedora's package); the 1.17.0 tag must resolve to the
 #     pinned commit or nothing is built
 #   - run from a clone of the repo, also installs the three scripts into
-#     /usr/local/bin
+#     /usr/local/bin and their man pages into /usr/local/share/man/man8
 # Run as your normal user; it calls sudo itself.
 set -uo pipefail
 
@@ -108,6 +108,14 @@ if [[ ${here} != /usr/local/bin && -f ${here}/f2fsformat && -f ${here}/f2fsfsck 
         if ! cmp -s "${here}/${f}" "/usr/local/bin/${f}"; then
             sudo /usr/bin/install -m 0755 "${here}/${f}" "/usr/local/bin/${f}" || die "could not install ${f}"
             say "installed /usr/local/bin/${f}"; did=1
+        fi
+    done
+    for f in f2fsformat f2fsfsck f2fs-setup; do
+        page=/usr/local/share/man/man8/${f}.8
+        [[ -f ${here}/man/${f}.8 ]] || continue      # only the scripts were copied here
+        if ! cmp -s "${here}/man/${f}.8" "${page}"; then
+            sudo /usr/bin/install -D -m 0644 "${here}/man/${f}.8" "${page}" || die "could not install ${page}"
+            say "installed ${page}"; did=1
         fi
     done
 fi

@@ -29,7 +29,8 @@ Upstream f2fs-tools 1.17.0 adds `mkfs.f2fs -b`. These two scripts drive it.
 | `f2fsfsck [-n] [dev...]` | Finds F2FS volumes, unmounts, full fsck, remounts where they were. `-n` = dry run. |
 | `f2fs-setup` | Installs whatever is missing. The other two run it automatically. |
 
-Run them as your normal user; they call `sudo` themselves.
+Run them as your normal user; they call `sudo` themselves. Each has a man page,
+for example `man f2fsformat`.
 
 ## What it looks like
 
@@ -110,12 +111,13 @@ git clone https://github.com/doug445/asahi-f2fs-tools.git ~/src/f2fs-scripts
 ~/src/f2fs-scripts/install.sh
 ```
 
-<img src="assets/setup.png" width="800" alt="Terminal: git clone, then install.sh installs the packages, builds f2fs-tools 1.17.0, installs the three commands and reports each one ok.">
+<img src="assets/setup.png" width="800" alt="Terminal: git clone, then install.sh installs the packages, builds f2fs-tools 1.17.0, installs the three commands with their man pages and reports each one ok.">
 
 `install.sh` runs `f2fs-setup`, then verifies the result: the three scripts
-in `/usr/local/bin` match the clone, and `/opt/f2fs-tools` holds a working
-`mkfs.f2fs`/`fsck.f2fs` 1.17.0. `./install.sh --uninstall` removes the
-scripts and `/opt/f2fs-tools` (dnf packages are left alone).
+in `/usr/local/bin` and their man pages match the clone, and `/opt/f2fs-tools`
+holds a working `mkfs.f2fs`/`fsck.f2fs` 1.17.0. `./install.sh --uninstall`
+removes the scripts, the man pages and `/opt/f2fs-tools` (dnf packages are left
+alone).
 
 `f2fs-setup` installs only what is missing:
 
@@ -126,8 +128,8 @@ scripts and `/opt/f2fs-tools` (dnf packages are left alone).
   packages are installed only when a build is needed. The `1.17.0` tag must
   resolve to the pinned commit `83fd39a1…` or nothing is built. Build log:
   `~/.cache/f2fs-setup-build.log`
-- `f2fsformat`, `f2fsfsck` and `f2fs-setup` into `/usr/local/bin`, when run
-  from a clone and they differ
+- `f2fsformat`, `f2fsfsck` and `f2fs-setup` into `/usr/local/bin`, and their man
+  pages into `/usr/local/share/man/man8`, when run from a clone and they differ
 
 You don't have to remember it: `f2fsformat` and `f2fsfsck` run `f2fs-setup`
 themselves whenever something is missing, so copying just the three scripts
@@ -155,7 +157,8 @@ make -j"$(nproc)" && sudo make install
 # 3. the scripts
 git clone https://github.com/doug445/asahi-f2fs-tools.git ~/src/f2fs-scripts &&
 cd ~/src/f2fs-scripts &&
-sudo install -m 0755 f2fsformat f2fsfsck /usr/local/bin
+sudo install -m 0755 f2fsformat f2fsfsck /usr/local/bin &&
+sudo install -D -m 0644 -t /usr/local/share/man/man8 man/f2fsformat.8 man/f2fsfsck.8
 ```
 
 Debian leaves `/usr/sbin` off a normal user's `PATH`, and `f2fsformat` needs
