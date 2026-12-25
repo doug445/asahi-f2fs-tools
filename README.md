@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/logo.png" width="420" alt="F2FS-tools 16KiB AArch64">
+  <img src="assets/logo.png" width="420" alt="A chip marked 16K ARM64, above the words F2FS-tools 16KiB AArch64">
 </p>
 
 # asahi-f2fs-tools
@@ -164,11 +164,11 @@ package names; steps 2 and 3 do not change.
 - Bugs, patches and test reports: [CONTRIBUTING.md](CONTRIBUTING.md). Everyone
   taking part follows the [code of conduct](CODE_OF_CONDUCT.md).
 - Security problems: privately, please. See [SECURITY.md](SECURITY.md).
-- License: [MIT](LICENSE), for everything except the logo. The logo contains
-  Apple's trademarks, which are not mine to license.
+- License: [MIT](LICENSE).
 
 ---
 
-Unofficial. Not affiliated with or endorsed by Apple, the Asahi Linux project,
-Raspberry Pi or the f2fs-tools maintainers. Apple and the Apple logo are
-trademarks of Apple Inc.
+Unofficial. Not affiliated with or endorsed by Apple, Arm, the Asahi Linux
+project, Raspberry Pi or the f2fs-tools maintainers. Apple is a trademark of
+Apple Inc. Arm is a registered trademark of Arm Limited (or its subsidiaries) in
+the US and/or elsewhere.
