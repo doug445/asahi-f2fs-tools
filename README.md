@@ -4,6 +4,10 @@
 
 # asahi-f2fs-tools
 
+[![CI](https://github.com/doug445/asahi-f2fs-tools/actions/workflows/ci.yml/badge.svg)](https://github.com/doug445/asahi-f2fs-tools/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/doug445/asahi-f2fs-tools)](https://github.com/doug445/asahi-f2fs-tools/releases/latest)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 F2FS for removable drives on any ARM64 Linux with a 16 KiB page kernel:
 Asahi Linux on Apple Silicon, Raspberry Pi 5, and others.
 
@@ -43,19 +47,21 @@ uname -mr && getconf PAGESIZE    # want: aarch64, 6.7 or later, 16384
 | Raspberry Pi 5, 64-bit Raspberry Pi OS | yes, the default Pi 5 kernel (`-v8-16k` / `-2712`) | [by hand](#other-distributions) |
 | Any other ARM64 kernel built with `CONFIG_ARM64_16K_PAGES=y` | yes | `install.sh` if it uses dnf, otherwise [by hand](#other-distributions) |
 
-Developed and tested on Fedora Asahi Remix. The by-hand build is tested in a
-Debian 13 ARM64 container on a 16 KiB kernel, not on Raspberry Pi hardware.
+Developed and tested on Fedora Asahi Remix. The by-hand setup is tested on
+Debian 13 in an ARM64 virtual machine with a 16 KiB kernel, laid out like a
+Raspberry Pi that boots from an SD card with `/` on another disk. It has not
+been run on a real Raspberry Pi: if you try it,
+[say how it went](https://github.com/doug445/asahi-f2fs-tools/issues/new?template=works_here.yml).
 
 ## f2fsformat safety
 
 - Never lists a disk that shares a controller with `/`, `/boot`, `/boot/efi`,
-  `/home`, `/usr`, `/var` or swap (this covers every namespace of the internal
-  Apple SSD and the macOS partitions), virtual devices, volumes with an open
-  LUKS/LVM layer, active swap, or anything under 256 MiB.
-- Only those mount points are protected. If yours boots from a different disk
-  than `/`, such as a Raspberry Pi with `/boot/firmware` on an SD card and `/`
-  on NVMe, **that card is offered, and may be the default**. Check the
-  MOUNTED column before you choose.
+  `/boot/firmware`, `/home`, `/usr`, `/var` or swap (this covers every namespace
+  of the internal Apple SSD and the macOS partitions, and the SD card that boots
+  a Raspberry Pi with `/` on another disk), virtual devices, volumes with an
+  open LUKS/LVM layer, active swap, or anything under 256 MiB.
+- A disk mounted anywhere else is offered, and unmounted if you pick it. The
+  MOUNTED column shows where it is mounted: check it before you choose.
 - Score: removable +40, hotplug +30, USB/SD +20, unmounted +5, empty or F2FS +5.
   Below 70 it warns that the target does not look like removable media.
 - You type the device name to proceed. It is always lower case, so it doubles
@@ -152,6 +158,14 @@ package names; steps 2 and 3 do not change.
   ARM64 kernels with 4 KiB or 64 KiB pages cannot mount it.
 - Encryption needs 4 GiB of free RAM, both to format and at every unlock.
 - `f2fsfsck` sees encrypted volumes only while they are unlocked.
+
+## Contributing, security, license
+
+- Bugs, patches and test reports: [CONTRIBUTING.md](CONTRIBUTING.md). Everyone
+  taking part follows the [code of conduct](CODE_OF_CONDUCT.md).
+- Security problems: privately, please. See [SECURITY.md](SECURITY.md).
+- License: [MIT](LICENSE), for everything except the logo. The logo contains
+  Apple's trademarks, which are not mine to license.
 
 ---
 

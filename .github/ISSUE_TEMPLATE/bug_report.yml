@@ -1,0 +1,49 @@
+name: Bug report
+description: Something failed, or did not do what it said
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Never post a passphrase or a LUKS header backup.** Security problems go
+        through the [private form](https://github.com/doug445/asahi-f2fs-tools/security/advisories/new).
+  - type: dropdown
+    id: command
+    attributes:
+      label: Which command
+      options:
+        - f2fsformat
+        - f2fsfsck
+        - f2fs-setup
+        - install.sh
+        - Setup by hand
+        - Documentation or website
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: Paste the whole output, from the command you typed to the last line.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: system
+    attributes:
+      label: Your system
+      description: >
+        Machine model, and the output of the commands under "Reporting a problem"
+        in CONTRIBUTING.md. They only read.
+      render: text
+    validations:
+      required: true
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: Before submitting
+      options:
+        - label: I am on the newest release, or I say above which version this is.
+          required: true
+        - label: There is no passphrase or LUKS header backup in this report.
+          required: true

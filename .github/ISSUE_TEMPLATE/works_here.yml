@@ -1,0 +1,39 @@
+name: Tested on my machine
+description: Say whether it works on your hardware. Raspberry Pi reports are especially welcome.
+title: "[tested] "
+body:
+  - type: input
+    id: machine
+    attributes:
+      label: Machine
+      placeholder: "Raspberry Pi 5, 8 GB"
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Distribution, kernel and page size
+      description: "`uname -mr && getconf PAGESIZE`"
+      placeholder: "Raspberry Pi OS 13, 6.12.62+rpt-rpi-2712 aarch64, 16384"
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of asahi-f2fs-tools
+      placeholder: "v1.0.1"
+    validations:
+      required: true
+  - type: checkboxes
+    id: worked
+    attributes:
+      label: What worked
+      options:
+        - label: Setup
+        - label: f2fsformat, plain
+        - label: f2fsformat, encrypted
+        - label: f2fsfsck
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything that went wrong, or that the README should say

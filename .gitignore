@@ -1,0 +1,8 @@
+# editor and shellcheck leftovers
+*.bak
+*.tmp
+__pycache__/
+
+# disk images and LUKS header backups never belong here
+*.img
+*.header
