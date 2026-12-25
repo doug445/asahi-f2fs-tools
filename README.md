@@ -77,8 +77,9 @@ been run on a real Raspberry Pi: if you try it,
   open LUKS/LVM layer, active swap, or anything under 256 MiB.
 - A disk mounted anywhere else is offered, and unmounted if you pick it. The
   MOUNTED column shows where it is mounted: check it before you choose.
-- Score: removable +40, hotplug +30, USB/SD +20, unmounted +5, empty or F2FS +5.
-  Below 70 it warns that the target does not look like removable media.
+- Score: removable +40, hotplug +30 (a USB stick always counts), USB/SD +20,
+  unmounted +5, empty or F2FS +5. Below 70 it warns that the target does not look
+  like removable media.
 - You type the device name to proceed. It is always lower case, so it doubles
   as a Caps Lock gate before the passphrase.
 - The root directory is owned by you, so the drive is writable without sudo.

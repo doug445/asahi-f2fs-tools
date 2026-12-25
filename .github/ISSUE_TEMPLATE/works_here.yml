@@ -21,7 +21,7 @@ body:
     id: version
     attributes:
       label: Version of asahi-f2fs-tools
-      placeholder: "v1.0.1"
+      placeholder: "v1.1.0"
     validations:
       required: true
   - type: checkboxes

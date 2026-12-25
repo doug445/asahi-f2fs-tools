@@ -93,6 +93,17 @@ menu() {
     list=$(drive menu)
     awk -F'\t' -v d="$1" '$1 == d {print $2; found=1} END {if (!found) print "not offered"}' <<<"${list}"
 }
+# f2fsformat as far as the confirmation, when TARGET is a USB disk with a FAT file
+# system, in a port that does not say it is removable. $1 = whether the disk itself
+# says so (true, false)
+usb_warning() {
+    local t=${work}/usb
+    RM=$1 PATH=${work}/bin:${PATH} "${here}/drive.py" format "${target}" --confirm wrong 2>"${t}" || true
+    cat "${t}" >>"${log}"
+    if ! grep -qF "This ERASES everything on ${target}" "${t}"; then echo "never asked"
+    elif grep -qF "does NOT look like removable media" "${t}"; then echo "warned"
+    else echo "not warned"; fi
+}
 checksum() { sudo sha256sum "$1" | cut -d' ' -f1; }
 # F2FS superblock at 1024: magic at +0, log2 of the block size at +16
 block_size() { local n; n=$(sudo od -An -tu4 -j 1040 -N 4 "$1"); echo $(( 1 << n )); }
@@ -144,6 +155,22 @@ before=$(checksum "${target}")
 got=$(status drive format "${target}" --confirm wrong); is "wrong name: refused" "${got}" 1
 got=$(status drive format "${target}" --confirm "${name^^}" --confirm wrong); is "Caps Lock, then wrong name: refused" "${got}" 1
 got=$(grep -c "Caps Lock is ON" "${log}" || true); is "Caps Lock was pointed out" "${got}" 1
+
+echo "== the warning about media that is not removable"
+mkdir "${work}/bin"
+cat >"${work}/bin/lsblk" <<'EOF'
+#!/usr/bin/bash
+# lsblk with a FAT drive, on a computer whose USB ports do not say that they are removable
+set -o pipefail
+if [[ " $* " == *" -J "* ]]; then
+    /usr/bin/lsblk "$@" | jq --argjson rm "${RM}" '.blockdevices[] |= (.rm = $rm | .hotplug = false | .tran = "usb" | .fstype = "vfat")'
+else
+    exec /usr/bin/lsblk "$@"
+fi
+EOF
+chmod 755 "${work}/bin/lsblk"
+got=$(usb_warning true); is "a USB stick: no warning" "${got}" "not warned"
+got=$(usb_warning false); is "a USB disk that is not removable media: a warning" "${got}" "warned"
 got=$(checksum "${target}"); is "the disk is untouched" "${got}" "${before}"
 
 echo "== plain F2FS"

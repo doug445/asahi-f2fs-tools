@@ -122,7 +122,8 @@ while read -r n type; do
         hsize=$(numfmt --to=iec-i --suffix=B "${size}") || hsize="${size}B"
         s=0
         [[ ${rm} == true ]]  && (( s += 40 ))
-        [[ ${hot} == true ]] && (( s += 30 ))
+        # lsblk calls a USB stick hot-pluggable only if the port says so. Some ports do not.
+        [[ ${hot} == true || ( ${rm} == true && ${tran} == usb ) ]] && (( s += 30 ))
         [[ ${tran} =~ ^(usb|mmc|sd|ieee1394)$ ]] && (( s += 20 ))
         [[ ${mnt} == - ]]    && (( s += 5 ))
         [[ ${fs} == - || ${fs} == f2fs ]] && (( s += 5 ))
