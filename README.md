@@ -1,10 +1,17 @@
+<p align="center">
+  <img src="assets/logo.png" width="420" alt="F2FS-tools 16KiB AArch64">
+</p>
+
 # asahi-f2fs-tools
 
-F2FS for removable drives on Asahi Linux (Apple Silicon, 16 KiB pages).
+F2FS for removable drives on any ARM64 Linux with a 16 KiB page kernel:
+Asahi Linux on Apple Silicon, Raspberry Pi 5, and others.
 
-F2FS block size must equal the kernel page size. Asahi kernels use 16 KiB
-pages, but Fedora's f2fs-tools 1.16 always writes 4 KiB blocks, so every
-volume it makes fails to mount:
+**Website:** https://doug445.github.io/asahi-f2fs-tools/
+
+F2FS block size must equal the kernel page size. These kernels use 16 KiB
+pages, but f2fs-tools 1.16 (Fedora's package, for one) always writes 4 KiB
+blocks, so every volume it makes fails to mount:
 
 ```
 F2FS-fs (sda1): Invalid log_blocksize (12), supports only 14
@@ -20,12 +27,35 @@ Upstream f2fs-tools 1.17.0 adds `mkfs.f2fs -b`. These two scripts drive it.
 
 Run them as your normal user; they call `sudo` themselves.
 
+## Supported systems
+
+Any ARM64 (AArch64) Linux whose kernel has 16 KiB pages and F2FS, version 6.7
+or later (the first with F2FS blocks larger than 4 KiB). To check yours:
+
+```bash
+uname -mr && getconf PAGESIZE    # want: aarch64, 6.7 or later, 16384
+```
+
+| System | 16 KiB pages | Setup |
+|---|---|---|
+| Fedora Asahi Remix (Apple Silicon) | yes | `install.sh` |
+| Other Asahi distributions | yes | [by hand](#other-distributions) |
+| Raspberry Pi 5, 64-bit Raspberry Pi OS | yes, the default Pi 5 kernel (`-v8-16k` / `-2712`) | [by hand](#other-distributions) |
+| Any other ARM64 kernel built with `CONFIG_ARM64_16K_PAGES=y` | yes | `install.sh` if it uses dnf, otherwise [by hand](#other-distributions) |
+
+Developed and tested on Fedora Asahi Remix. The by-hand build is tested in a
+Debian 13 ARM64 container on a 16 KiB kernel, not on Raspberry Pi hardware.
+
 ## f2fsformat safety
 
 - Never lists a disk that shares a controller with `/`, `/boot`, `/boot/efi`,
   `/home`, `/usr`, `/var` or swap (this covers every namespace of the internal
   Apple SSD and the macOS partitions), virtual devices, volumes with an open
   LUKS/LVM layer, active swap, or anything under 256 MiB.
+- Only those mount points are protected. If yours boots from a different disk
+  than `/`, such as a Raspberry Pi with `/boot/firmware` on an SD card and `/`
+  on NVMe, **that card is offered, and may be the default**. Check the
+  MOUNTED column before you choose.
 - Score: removable +40, hotplug +30, USB/SD +20, unmounted +5, empty or F2FS +5.
   Below 70 it warns that the target does not look like removable media.
 - You type the device name to proceed. It is always lower case, so it doubles
@@ -47,11 +77,13 @@ The passphrase is read once (plus a repeat) and piped to cryptsetup, never put
 on a command line. The volume opens as `luks-<UUID>`, so ejecting in Nemo
 unmounts and locks it.
 
-## Setup (each Asahi machine)
+## Setup (each machine)
 
-16 KiB-block F2FS volumes mount on any Asahi kernel, but **only the upstream
-fsck can read them**. Fedora's `fsck.f2fs` fails with "Magic Mismatch". Set
-this up on every machine that might need to repair a drive:
+16 KiB-block F2FS volumes mount on any 16 KiB-page kernel, 6.7 or later, but
+**f2fs-tools 1.16 cannot check them**: its `fsck.f2fs` fails with "Magic
+Mismatch". Set this up on every machine that might need to repair a drive.
+
+### Fedora Asahi Remix, and other distributions with dnf
 
 ```bash
 git clone https://github.com/doug445/asahi-f2fs-tools.git ~/src/f2fs-scripts
@@ -79,7 +111,50 @@ You don't have to remember it: `f2fsformat` and `f2fsfsck` run `f2fs-setup`
 themselves whenever something is missing, so copying just the three scripts
 to `/usr/local/bin` on a new machine is enough.
 
+### Other distributions
+
+`install.sh` and `f2fs-setup` need dnf. Elsewhere, do the same three steps by
+hand. For Debian, Ubuntu and Raspberry Pi OS:
+
+```bash
+# 1. packages
+sudo apt install jq cryptsetup udisks2 util-linux git autoconf automake \
+  libtool gcc make pkg-config uuid-dev libblkid-dev libselinux1-dev \
+  liblz4-dev liblzo2-dev
+
+# 2. upstream f2fs-tools 1.17.0, at the pinned commit, into /opt/f2fs-tools
+git clone https://git.kernel.org/pub/scm/linux/kernel/git/jaegeuk/f2fs-tools.git ~/src/f2fs-tools &&
+cd ~/src/f2fs-tools &&
+git checkout 83fd39a184df96db5def895ddc55bf68e720ef76 &&
+./autogen.sh &&
+./configure --prefix=/opt/f2fs-tools --disable-shared --enable-static &&
+make -j"$(nproc)" && sudo make install
+
+# 3. the scripts
+git clone https://github.com/doug445/asahi-f2fs-tools.git ~/src/f2fs-scripts &&
+cd ~/src/f2fs-scripts &&
+sudo install -m 0755 f2fsformat f2fsfsck /usr/local/bin
+```
+
+Debian leaves `/usr/sbin` off a normal user's `PATH`, and `f2fsformat` needs
+`cryptsetup` and `wipefs` from there. If it reports missing dependencies:
+
+```bash
+PATH="$PATH:/usr/sbin" f2fsformat
+```
+
+On other distributions, install the same tools and libraries under their local
+package names; steps 2 and 3 do not change.
+
 ## Limits
 
-- 16 KiB-block F2FS mounts only on 16 KiB-page kernels: Asahi yes, x86 no.
+- 16 KiB-block F2FS mounts only on 16 KiB-page kernels, 6.7 or later. x86 and
+  ARM64 kernels with 4 KiB or 64 KiB pages cannot mount it.
+- Encryption needs 4 GiB of free RAM, both to format and at every unlock.
 - `f2fsfsck` sees encrypted volumes only while they are unlocked.
+
+---
+
+Unofficial. Not affiliated with or endorsed by Apple, the Asahi Linux project,
+Raspberry Pi or the f2fs-tools maintainers. Apple and the Apple logo are
+trademarks of Apple Inc.
