@@ -34,7 +34,7 @@ Run them as your normal user; they call `sudo` themselves.
 
 ## Encryption (optional)
 
-LUKS2, AES-XTS 512-bit, `sha512`, argon2id **4 GiB memory, 8 passes,
+LUKS2, AES-XTS 512-bit, `sha512`, argon2id **4 GiB memory, 10 passes,
 parallel 4**, sector size 4096. These are pinned. Extreme high-security,
 provided you use a strong password/ passphrase. Nothing can save you from
 a weak human password.
