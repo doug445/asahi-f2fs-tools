@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/logo.png" width="420" alt="A chip marked 16K ARM64, above the words F2FS-tools 16KiB AArch64">
+  <img src="assets/logo.png" width="420" alt="A chip marked 16K AArch64, above the words F2FS-tools 16KiB AArch64">
 </p>
 
 # asahi-f2fs-tools
@@ -8,8 +8,8 @@
 [![Release](https://img.shields.io/github/v/release/doug445/asahi-f2fs-tools)](https://github.com/doug445/asahi-f2fs-tools/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-F2FS for removable drives on any ARM64 Linux with a 16 KiB page kernel:
-Asahi Linux on Apple Silicon, Raspberry Pi 5, and others.
+F2FS for removable drives on any AArch64 (ARM64) Linux with a 16 KiB page
+kernel: Asahi Linux on Apple Silicon, Raspberry Pi 5, and others.
 
 **Website:** https://doug445.github.io/asahi-f2fs-tools/
 
@@ -31,9 +31,23 @@ Upstream f2fs-tools 1.17.0 adds `mkfs.f2fs -b`. These two scripts drive it.
 
 Run them as your normal user; they call `sudo` themselves.
 
+## What it looks like
+
+Formatting a USB drive, with encryption:
+
+<img src="assets/f2fsformat.png" width="800" alt="Terminal: f2fsformat lists two USB drives, takes the label TRAVEL-BACKUP, asks for the device name and a passphrase, then reports the drive encrypted, formatted and mounted.">
+
+Checking it later:
+
+<img src="assets/f2fsfsck.png" width="800" alt="Terminal: f2fsfsck unmounts the encrypted drive TRAVEL-BACKUP, checks it, finds it clean and mounts it again.">
+
+This is real output from test systems, with a made-up user, drives, label and
+passphrase. The yellow notes are added: a passphrase never shows as you type it.
+Choose your own, this one is public.
+
 ## Supported systems
 
-Any ARM64 (AArch64) Linux whose kernel has 16 KiB pages and F2FS, version 6.7
+Any AArch64 (ARM64) Linux whose kernel has 16 KiB pages and F2FS, version 6.7
 or later (the first with F2FS blocks larger than 4 KiB). To check yours:
 
 ```bash
@@ -45,10 +59,10 @@ uname -mr && getconf PAGESIZE    # want: aarch64, 6.7 or later, 16384
 | Fedora Asahi Remix (Apple Silicon) | yes | `install.sh` |
 | Other Asahi distributions | yes | [by hand](#other-distributions) |
 | Raspberry Pi 5, 64-bit Raspberry Pi OS | yes, the default Pi 5 kernel (`-v8-16k` / `-2712`) | [by hand](#other-distributions) |
-| Any other ARM64 kernel built with `CONFIG_ARM64_16K_PAGES=y` | yes | `install.sh` if it uses dnf, otherwise [by hand](#other-distributions) |
+| Any other AArch64 kernel built with `CONFIG_ARM64_16K_PAGES=y` | yes | `install.sh` if it uses dnf, otherwise [by hand](#other-distributions) |
 
 Developed and tested on Fedora Asahi Remix. The by-hand setup is tested on
-Debian 13 in an ARM64 virtual machine with a 16 KiB kernel, laid out like a
+Debian 13 in an AArch64 virtual machine with a 16 KiB kernel, laid out like a
 Raspberry Pi that boots from an SD card with `/` on another disk. It has not
 been run on a real Raspberry Pi: if you try it,
 [say how it went](https://github.com/doug445/asahi-f2fs-tools/issues/new?template=works_here.yml).
@@ -95,6 +109,8 @@ Mismatch". Set this up on every machine that might need to repair a drive.
 git clone https://github.com/doug445/asahi-f2fs-tools.git ~/src/f2fs-scripts
 ~/src/f2fs-scripts/install.sh
 ```
+
+<img src="assets/setup.png" width="800" alt="Terminal: git clone, then install.sh installs the packages, builds f2fs-tools 1.17.0, installs the three commands and reports each one ok.">
 
 `install.sh` runs `f2fs-setup`, then verifies the result: the three scripts
 in `/usr/local/bin` match the clone, and `/opt/f2fs-tools` holds a working
@@ -155,7 +171,7 @@ package names; steps 2 and 3 do not change.
 ## Limits
 
 - 16 KiB-block F2FS mounts only on 16 KiB-page kernels, 6.7 or later. x86 and
-  ARM64 kernels with 4 KiB or 64 KiB pages cannot mount it.
+  AArch64 kernels with 4 KiB or 64 KiB pages cannot mount it.
 - Encryption needs 4 GiB of free RAM, both to format and at every unlock.
 - `f2fsfsck` sees encrypted volumes only while they are unlocked.
 
