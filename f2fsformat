@@ -1,4 +1,29 @@
 #!/usr/bin/bash
+#
+# asahi-f2fs-tools — F2FS on ARM64 Linux with 16 KiB pages
+# https://github.com/doug445/asahi-f2fs-tools
+#
+# Copyright (c) 2026 Will MacKinnon
+# SPDX-License-Identifier: MIT
+#
+# Permission is hereby granted, free of charge, to any person obtaining a copy
+# of this software and associated documentation files (the "Software"), to deal
+# in the Software without restriction, including without limitation the rights
+# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+# copies of the Software, and to permit persons to whom the Software is
+# furnished to do so, subject to the following conditions:
+#
+# The above copyright notice and this permission notice shall be included in all
+# copies or substantial portions of the Software.
+#
+# THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+# IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+# FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+# AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+# LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+# OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+# SOFTWARE.
+#
 # f2fsformat — pick a non-system volume (removable media ranked first) and
 # format it F2FS with block size = kernel page size (16 KiB on Asahi).
 # Uses upstream f2fs-tools in /opt/f2fs-tools (Fedora's 1.16 cannot do -b).
@@ -51,7 +76,9 @@ add_system_disks() {   # $1 = block device; marks the controller of every disk u
 }
 root_src=$(findmnt -rnvo SOURCE -M /) || die "cannot find the device of / — refusing to continue"
 add_system_disks "${root_src}" || die "cannot resolve the disk under / (${root_src}) — refusing to continue"
-for m in /boot /boot/efi /home /usr /var; do
+# /boot/firmware: the boot partition on Raspberry Pi. It can be on another disk
+# than /, e.g. an SD card that boots a system on NVMe.
+for m in /boot /boot/efi /boot/firmware /home /usr /var; do
     src=$(findmnt -rnvo SOURCE -M "${m}") || continue   # not a separate mount on this system
     add_system_disks "${src}" || die "cannot resolve the disk under ${m} (${src}) — refusing to continue"
 done
@@ -221,4 +248,6 @@ for _ in 1 2 3 4 5 6; do findmnt -rn -S "${FSDEV}" >/dev/null && break; sleep 0.
 findmnt -rn -S "${FSDEV}" >/dev/null || udisksctl mount -b "${FSDEV}" >/dev/null 2>&1
 mp=$(findmnt -rno TARGET -S "${FSDEV}" | head -1)
 if [[ -n ${mp} ]]; then echo "Mounted at ${mp}"; else echo "(mount it with: udisksctl mount -b ${FSDEV})"; fi
-(( ENCRYPT )) && echo "Before unplugging: eject in Nemo, or: udisksctl unmount -b ${FSDEV} && udisksctl lock -b ${DEV}"
+if (( ENCRYPT )); then   # not "(( )) &&": as the last command, that made a plain format exit 1
+    echo "Before unplugging: eject in Nemo, or: udisksctl unmount -b ${FSDEV} && udisksctl lock -b ${DEV}"
+fi

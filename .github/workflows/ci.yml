@@ -1,0 +1,74 @@
+name: CI
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: syntax
+        run: |
+          for f in f2fsformat f2fsfsck f2fs-setup install.sh tests/format-test.sh; do bash -n "$f"; done
+          python3 -m py_compile tests/drive.py
+      - name: shellcheck
+        run: |
+          shellcheck --version
+          shellcheck -x -o all f2fsformat f2fsfsck f2fs-setup install.sh tests/format-test.sh
+      - name: every script carries its license
+        run: |
+          missing=$(git ls-files f2fsformat f2fsfsck f2fs-setup install.sh tests | xargs grep -L 'SPDX-License-Identifier: MIT') || true
+          echo "without a license header: ${missing:-none}"
+          test -z "${missing}"
+
+  format:
+    # Formats two disks that exist only in RAM (scsi_debug), plain and
+    # encrypted, on ARM64. These runners have 4 KiB pages, not 16 KiB; the
+    # scripts always use the page size of the kernel they run on.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: packages from the README, and what the test needs
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q jq cryptsetup udisks2 util-linux git autoconf automake \
+            libtool gcc make pkg-config uuid-dev libblkid-dev libselinux1-dev \
+            liblz4-dev liblzo2-dev \
+            fdisk dosfstools
+          # some Ubuntu kernels keep these two modules in a package of their own
+          modinfo -n f2fs scsi_debug || sudo apt-get install -y -q "linux-modules-extra-$(uname -r)"
+      - name: f2fs-tools at the pinned commit, as in the README
+        run: |
+          commit=$(sed -n 's/^COMMIT=//p' f2fs-setup)
+          grep -q "git checkout ${commit}" README.md
+          git clone -q https://git.kernel.org/pub/scm/linux/kernel/git/jaegeuk/f2fs-tools.git ~/src/f2fs-tools
+          cd ~/src/f2fs-tools
+          git checkout -q "${commit}"
+          ./autogen.sh > build.log 2>&1 && ./configure --prefix=/opt/f2fs-tools --disable-shared --enable-static >> build.log 2>&1 &&
+            make -j"$(nproc)" >> build.log 2>&1 && sudo make install >> build.log 2>&1 || { tail -50 build.log; exit 1; }
+          /opt/f2fs-tools/sbin/mkfs.f2fs -V
+      - name: let this user mount disks without a password, as on a desktop
+        run: |
+          echo "polkit.addRule(function(action, subject) {
+            if (subject.user == '${USER}' && action.id.indexOf('org.freedesktop.udisks2.') == 0) return polkit.Result.YES;
+          });" | sudo tee /etc/polkit-1/rules.d/10-test.rules
+      - name: two disks in RAM
+        run: |
+          sudo modprobe f2fs
+          sudo modprobe scsi_debug removable=1 dev_size_mb=640 add_host=2 per_host_store=1 delay=0
+          sudo udevadm settle
+          lsblk -o NAME,SIZE,TYPE,RM,TRAN,FSTYPE,MODEL,MOUNTPOINTS
+      - name: format, use and check them
+        run: |
+          mapfile -t disks < <(lsblk -dnpo NAME,MODEL | awk '$2 == "scsi_debug" {print $1}')
+          tests/format-test.sh "${disks[@]}"
