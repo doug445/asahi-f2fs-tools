@@ -89,7 +89,7 @@ been run on a real Raspberry Pi: if you try it,
 LUKS2, AES-XTS 512-bit, `sha512`, argon2id **4 GiB memory, 10 passes,
 parallel 4**, sector size 4096. These are pinned. Extreme high-security,
 provided you use a strong password/ passphrase. Nothing can save you from
-a weak human password. (https://github.com/doug445/AsahiLocker/blob/main/docs/CRYPTO.md)
+a weak human password. See (https://github.com/doug445/AsahiLocker/blob/main/docs/CRYPTO.md)
 for more details on encryption.
 
 After writing the header the script reads it back and checks every keyslot and
